@@ -1,0 +1,152 @@
+diff --git a/etc/init.rc b/etc/init.rc
+index 25921ca..ba53f9d 100644
+--- a/etc/init.rc
++++ b/etc/init.rc
+@@ -2,6 +2,7 @@ import /init.recovery.logd.rc
+ import /init.recovery.ldconfig.rc
+ import /init.recovery.mksh.rc
+ import /init.recovery.usb.rc
++import /init.recovery.service.rc
+ import /init.recovery.${ro.hardware}.rc
+ 
+ on early-init
+@@ -61,20 +62,15 @@ on init
+     write /proc/sys/kernel/panic_on_oops 1
+     write /proc/sys/vm/max_map_count 1000000
+ 
+-    # Mount binderfs
+     mkdir /dev/binderfs
+     mount binder binder /dev/binderfs stats=global
+     chmod 0755 /dev/binderfs
+-
+-    symlink /dev/binderfs/binder /dev/binder
+-    symlink /dev/binderfs/hwbinder /dev/hwbinder
+-    symlink /dev/binderfs/vndbinder /dev/vndbinder
+     chmod 0666 /dev/binderfs/hwbinder
+     chmod 0666 /dev/binderfs/binder
+     chmod 0666 /dev/binderfs/vndbinder
+-
+-    # Start essential services
+-    start servicemanager
++    symlink /dev/binderfs/binder /dev/binder
++    symlink /dev/binderfs/hwbinder /dev/hwbinder
++    symlink /dev/binderfs/vndbinder /dev/vndbinder
+ 
+     # Create location for fs_mgr to store abbreviated output from filesystem
+     # checker programs.
+@@ -87,6 +83,8 @@ on boot
+ 
+     class_start default
+     class_start hal
++    wait /dev/dri/card0 5
++    start recovery
+ 
+ on firmware_mounts_complete
+     rm /dev/.booting
+@@ -132,6 +130,7 @@ service charger /system/bin/charger
+     user root
+ 
+ service recovery /system/bin/recovery
++    disabled
+     socket recovery stream 422 system system
+     seclabel u:r:recovery:s0
+     user root
+@@ -152,6 +151,16 @@ on property:ro.debuggable=1
+ on fs && property:ro.debuggable=1
+     setprop sys.usb.config adb
+ 
++# Always start adbd on userdebug and eng builds
++on property:ro.debuggable=1
++    #write /sys/class/android_usb/android0/enable 1
++    #start adbd
++    setprop service.adb.root 1
++
++# Always start adbd on userdebug and eng builds
++on fs && property:ro.debuggable=1
++    setprop sys.usb.config adb
++
+ service fastbootd /system/bin/fastbootd
+     disabled
+     group system
+diff --git a/etc/init.recovery.logd.rc b/etc/init.recovery.logd.rc
+index ed41391..80d2265 100644
+--- a/etc/init.recovery.logd.rc
++++ b/etc/init.recovery.logd.rc
+@@ -10,4 +10,4 @@ service logd /system/bin/logd
+     user root
+     group root
+     capabilities SYSLOG AUDIT_CONTROL SETGID SETUID
+-    seclabel u:r:logd:s0
++    seclabel u:r:recovery:s0
+diff --git a/partitionmanager.cpp b/partitionmanager.cpp
+index e6e8797..27f8b99 100755
+--- a/partitionmanager.cpp
++++ b/partitionmanager.cpp
+@@ -442,9 +442,11 @@ int TWPartitionManager::ProcessFstab(std::string fstab_filename, const bool disp
+   // Without the super device the logical partitions cannot be mapped, so every
+   // super entry would fail its DM probe in PrepareSuperVolume.
+   const std::string super_partition = GetSuperPartition();
+-  if (access(super_partition.c_str(), F_OK) == 0) {
+-    SetupSuperDevices();
+-  } else {
++  // Do NOT map logical partitions at startup: CreateLogicalPartitions can
++  // block while reading super metadata in this recovery environment, which
++  // hangs the startup thread before the UI renders. Logical partitions are
++  // mapped on demand (PrepareSuperVolume) only when actually needed.
++  if (access(super_partition.c_str(), F_OK) != 0) {
+     LOGINFO("Super partition not found at %s\n", super_partition.c_str());
+   }
+ 
+@@ -3448,7 +3450,14 @@ bool TWPartitionManager::PrepareSuperVolume(TWPartition* twrpPart) {
+     return false;
+   }
+ 
+-  while (access(fstab_entry.blk_device.c_str(), F_OK) != 0) {
++  // Bounded wait: the dm device may never appear in recovery; an unbounded
++  // loop here hangs recovery before the UI can render.
++  for (int waited = 0; access(fstab_entry.blk_device.c_str(), F_OK) != 0; ++waited) {
++    if (waited >= 5000) {  // 5000 * 100us = 0.5s
++      LOGERR("Timed out waiting for logical device %s; skipping super mapping\n",
++             fstab_entry.blk_device.c_str());
++      return false;
++    }
+     usleep(100);
+   }
+ 
+@@ -3492,18 +3501,11 @@ bool TWPartitionManager::PrepareAllSuperVolumes() {
+ }
+ 
+ std::string TWPartitionManager::GetSuperPartition() {
+-  std::string super_device = "super";
+-#ifdef AB_OTA_UPDATER
+-  if (const auto module = BootControlClient::WaitForService()) {
+-    super_device = fs_mgr_get_super_partition_name(module->GetCurrentSlot());
+-  } else {
+-    // No boot control HAL is available.
+-    LOGINFO("Boot control HAL unavailable, using static super partition path\n");
+-  }
+-#else
+-  LOGINFO("Non-A/B device, using static super partition path\n");
+-#endif
+-  return GetByNamePath(super_device);
++  // Always use the static "super" name. WaitForService() can block
++  // indefinitely in recovery when the boot control HAL is not registered,
++  // which hangs recovery before the UI renders. Logical partitions are
++  // mapped on demand (PrepareSuperVolume) using this path.
++  return GetByNamePath("super");
+ }
+ 
+ void TWPartitionManager::SetupSuperDevices() {
+diff --git a/variables.h b/variables.h
+index e95e017..34142a6 100755
+--- a/variables.h
++++ b/variables.h
+@@ -135,7 +135,7 @@
+ 
+ #define TW_HAS_DATADATA             "tw_has_datadata"
+ #define TW_FLASH_ZIP_IN_PLACE       "tw_flash_zip_in_place"
+-#define TW_MIN_SYSTEM_SIZE          "50" // minimum system size to allow a reboot
++#define TW_MIN_SYSTEM_SIZE          "0" // dynamic system partitions may not be sized before the reboot page opens
+ #define TW_MIN_SYSTEM_VAR           "tw_min_system"
+ #define TW_DOWNLOAD_MODE            "tw_download_mode"
+ #define TW_EDL_MODE                 "tw_edl_mode"

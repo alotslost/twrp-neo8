@@ -1,0 +1,68 @@
+# Qualcomm recovery init for realme Neo8 (RMX8899 / RE6402L1).
+#
+# Imported by TWRP through:
+#   import /init.recovery.${ro.hardware}.rc
+# where ro.hardware=qcom comes from the vendor_boot bootconfig
+# (androidboot.hardware=qcom).
+#
+# Content mirrors the stock recovery ramdisk's /init.recovery.qcom.rc
+# (recovery.img of RMX8899_11.C.15), which is the authoritative source for
+# the backlight node and the USB controller of this board.
+
+on init
+    # Run the recovery permissive. The stock recovery policy is enforcing and
+    # does not know the labels of everything this ramdisk carries (touch daemon,
+    # keystore/health helpers); init switches to enforcing at ~11 s.
+    write /sys/fs/selinux/enforce 0
+
+    # panel0-backlight is the OPlus/KMD backlight node of the 1272x2772 panel.
+    write /sys/class/backlight/panel0-backlight/brightness 200
+    setprop sys.usb.configfs 1
+
+on property:ro.boot.usbcontroller=*
+    setprop sys.usb.controller ${ro.boot.usbcontroller}
+    wait /sys/bus/platform/devices/${ro.boot.usb.dwc3_msm:-a600000.ssusb}/mode
+    write /sys/bus/platform/devices/${ro.boot.usb.dwc3_msm:-a600000.ssusb}/mode peripheral
+    wait /sys/class/udc/${ro.boot.usbcontroller} 1
+
+on fs
+    wait /dev/block/platform/soc/${ro.boot.bootdevice}
+    symlink /dev/block/platform/soc/${ro.boot.bootdevice} /dev/block/bootdevice
+
+# ---- OPlus touch (Synaptics TCM/HBP daemon) -------------------------------
+# The panel of this unit is
+#   mdss_dsi_panel_AE106_P_1_A0037_dsc_cmd:focaltech-ft3683g
+# and the touch IC that actually binds is synaptics-s3910 (tcm_spi), so the
+# stock recovery's touchDaemon together with its HBP device nodes is what makes
+# /dev/input/event* report coordinates.
+on boot
+    # init.rc sets panic_on_oops=1; keep an oops from killing the session while
+    # bringing the recovery up.
+    write /proc/sys/kernel/panic_on_oops 0
+
+    mkdir /data/vendor 0771 system system
+    mkdir /data/vendor/touch 0771 system system
+    mkdir /data/vendor/touch/test 0771 system system
+    mkdir /data/vendor/touch/record 0771 system system
+    mkdir /data/vendor/touch/log 0771 system system
+    mkdir /data/vendor/touch/simulate 0771 system system
+
+    chown system system /dev/hbp_core
+    chown system system /dev/hbp0
+    chown system system /dev/hbp1
+    chmod 660 /dev/hbp_core
+    chmod 660 /dev/hbp0
+    chmod 660 /dev/hbp1
+    chown system system /dev/tcm_hbp0
+    chmod 0777 /dev/tcm_hbp0
+
+# Start the touch daemon once TWRP's recovery binary is up, so that the HBP
+# nodes and /vendor are in place.
+on property:init.svc.recovery=running
+    start touchDaemon
+
+service touchDaemon /system/bin/touchDaemon
+    class core
+    user root
+    group system input root
+    seclabel u:r:recovery:s0

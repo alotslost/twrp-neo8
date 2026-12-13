@@ -1,0 +1,12 @@
+#
+# Minimal system properties for the TWRP ramdisk.
+#
+# Values are taken from the retail firmware build.prop files:
+#   my_product/build.prop : ro.sf.lcd_density=560
+#   odm/build.prop        : ro.oplus.display.screenSizeInches.primary=6.78
+# The device identity (ro.product.device/model) is set by the product
+# makefile, do not duplicate it here.
+#
+
+# 1272x2772 panel, 560 dpi per ro.sf.lcd_density.
+ro.sf.lcd_density=560

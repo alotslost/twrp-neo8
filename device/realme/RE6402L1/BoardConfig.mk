@@ -1,0 +1,279 @@
+#
+# Board configuration for realme Neo8 (RMX8899 / RE6402L1)
+#
+# Platform : Qualcomm SM8845 (canoe / "Alor" MTP board, 4K page GKI)
+# System   : Android 17 (SDK 37), vendor Android 16 (SDK 36)
+# Kernel   : 6.12.69-android16-6-g5fd39602326e-ab16372235-4k
+# Boot mode: A/B + dynamic partitions (super, qti_dynamic_partitions group),
+#            recovery lives in its own ramdisk-only partition (no kernel).
+#
+# Every numeric/board value below is taken from the retail OTA payload
+# (RMX8899_11.C.15_1150_202611051832) - see README.md for the evidence table.
+#
+
+DEVICE_PATH := device/realme/RE6402L1
+
+# ---------------------------------------------------------------------------
+# Platform / architecture
+# ---------------------------------------------------------------------------
+TARGET_ARCH := arm64
+TARGET_ARCH_VARIANT := armv8-a
+TARGET_CPU_ABI := arm64-v8a
+TARGET_CPU_VARIANT := generic
+TARGET_CPU_VARIANT_RUNTIME := generic
+
+# ro.board.platform=canoe (vendor/build.prop); boot CPU target in the
+# vendor_boot DTBs matches the canoe/alor family.
+TARGET_BOARD_PLATFORM := canoe
+TARGET_BOOTLOADER_BOARD_NAME := canoe
+TARGET_NO_BOOTLOADER := true
+TARGET_USES_UEFI := true
+TARGET_USES_HARDWARE_QCOM := true
+QCOM_BOARD_PLATFORMS += canoe
+
+# ro.product.first_api_level=36
+BOARD_SHIPPING_API_LEVEL := 36
+ENABLE_CPUSETS := true
+ENABLE_SCHEDBOOST := true
+
+ALLOW_MISSING_DEPENDENCIES := true
+BUILD_BROKEN_DUP_RULES := true
+
+# ---------------------------------------------------------------------------
+# Kernel / boot image
+# ---------------------------------------------------------------------------
+# boot.img is header v4, 4K pages, kernel only (42,101,248 byte Image, no
+# ramdisk). The device tree is kept out of boot and lives in vendor_boot.
+TARGET_KERNEL_ARCH := arm64
+TARGET_KERNEL_HEADER_ARCH := arm64
+BOARD_KERNEL_IMAGE_NAME := Image
+BOARD_BOOT_HEADER_VERSION := 4
+BOARD_KERNEL_PAGESIZE := 4096
+TARGET_PREBUILT_KERNEL := $(DEVICE_PATH)/prebuilt/kernel
+
+# GKI device: the stock kernel stays in boot, TWRP only replaces the ramdisk
+# of the recovery partition (recovery.img is ramdisk-only, header v4).
+BOARD_USES_GENERIC_KERNEL_IMAGE := true
+BOARD_EXCLUDE_KERNEL_FROM_RECOVERY_IMAGE := true
+BOARD_USES_RECOVERY_AS_BOOT := false
+
+# vendor_boot's vendor ramdisk and our recovery ramdisk are LZ4 (legacy frame).
+BOARD_RAMDISK_USE_LZ4 := true
+
+BOARD_MKBOOTIMG_ARGS += --header_version $(BOARD_BOOT_HEADER_VERSION)
+BOARD_MKBOOTIMG_ARGS += --pagesize $(BOARD_KERNEL_PAGESIZE)
+BOARD_RECOVERY_MKBOOTIMG_ARGS := $(BOARD_MKBOOTIMG_ARGS)
+
+# ---------------------------------------------------------------------------
+# A/B + dynamic partitions
+# ---------------------------------------------------------------------------
+AB_OTA_UPDATER := true
+TARGET_NO_RECOVERY := false
+TARGET_OTA_ASSERT_DEVICE := RE6402L1
+
+# ro.vendor.build.ab_ota_partitions of the retail firmware.
+AB_OTA_PARTITIONS += \
+    abl \
+    aop \
+    aop_config \
+    bluetooth \
+    boot \
+    cpucp \
+    cpucp_dtb \
+    dcp \
+    devcfg \
+    dsp \
+    dtbo \
+    engineering_cdt \
+    featenabler \
+    hyp \
+    hyp_ac_config \
+    imagefv \
+    init_boot \
+    keymaster \
+    modem \
+    multiimgoem \
+    multiimgqti \
+    my_bigball \
+    my_carrier \
+    my_company \
+    my_engineering \
+    my_heytap \
+    my_manifest \
+    my_preload \
+    my_product \
+    my_region \
+    my_stock \
+    odm \
+    oplus_sec \
+    pdp \
+    pdp_cdb \
+    product \
+    pvmfw \
+    qtvm_dtbo \
+    qupfw \
+    recovery \
+    secretkeeper \
+    shrm \
+    soccp \
+    soccp_dcd \
+    soccp_debug \
+    splash \
+    spuservice \
+    system \
+    system_dlkm \
+    system_ext \
+    tme_config \
+    tme_fw \
+    tme_seq_patch \
+    tz \
+    tz_ac_config \
+    tz_qti_config \
+    uefi \
+    uefisecapp \
+    vbmeta \
+    vbmeta_system \
+    vbmeta_vendor \
+    vendor \
+    vendor_boot \
+    vendor_dlkm \
+    vm-bootsys \
+    xbl \
+    xbl_ac_config \
+    xbl_config \
+    xbl_ramdump
+
+# Partition sizes = exact image sizes from the OTA payload manifest
+# (payload_partitions[*].size). They are not GPT capacities.
+BOARD_BOOTIMAGE_PARTITION_SIZE := 100663296
+BOARD_INIT_BOOT_IMAGE_PARTITION_SIZE := 8388608
+BOARD_VENDOR_BOOTIMAGE_PARTITION_SIZE := 100663296
+BOARD_RECOVERYIMAGE_PARTITION_SIZE := 104857600
+BOARD_DTBOIMG_PARTITION_SIZE := 25165824
+
+# lpdump (slot 0): super ends at sector 35,789,016; the whole block device is
+# 36,700,160 sectors * 512 = 18,790,481,920 bytes. The LP group keeps the
+# usual 10 MiB metadata margin, which is the only value not directly readable
+# from the OTA payload.
+BOARD_SUPER_PARTITION_SIZE := 18790481920
+BOARD_SUPER_PARTITION_GROUPS := qti_dynamic_partitions
+BOARD_QTI_DYNAMIC_PARTITIONS_SIZE := 18779996160
+BOARD_QTI_DYNAMIC_PARTITIONS_PARTITION_LIST := \
+    system \
+    system_ext \
+    system_dlkm \
+    product \
+    vendor \
+    vendor_dlkm \
+    odm \
+    my_product \
+    my_engineering \
+    my_company \
+    my_carrier \
+    my_region \
+    my_heytap \
+    my_stock \
+    my_preload \
+    my_bigball \
+    my_manifest
+
+# Every logical image in the payload is EROFS (magic 0xE0F5E1E2 at 1024).
+BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := erofs
+BOARD_SYSTEM_EXTIMAGE_FILE_SYSTEM_TYPE := erofs
+BOARD_SYSTEM_DLKMIMAGE_FILE_SYSTEM_TYPE := erofs
+BOARD_PRODUCTIMAGE_FILE_SYSTEM_TYPE := erofs
+BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := erofs
+BOARD_VENDOR_DLKMIMAGE_FILE_SYSTEM_TYPE := erofs
+BOARD_ODMIMAGE_FILE_SYSTEM_TYPE := erofs
+BOARD_USES_VENDOR_DLKMIMAGE := true
+
+TARGET_COPY_OUT_SYSTEM := system
+TARGET_COPY_OUT_SYSTEM_EXT := system_ext
+TARGET_COPY_OUT_SYSTEM_DLKM := system_dlkm
+TARGET_COPY_OUT_PRODUCT := product
+TARGET_COPY_OUT_VENDOR := vendor
+TARGET_COPY_OUT_VENDOR_DLKM := vendor_dlkm
+TARGET_COPY_OUT_ODM := odm
+
+# vendor_boot/first_stage_ramdisk/fstab.qcom and the stock recovery fstab:
+# /metadata and /data are F2FS, /misc is a raw emmc partition.
+BOARD_USERDATAIMAGE_FILE_SYSTEM_TYPE := f2fs
+BOARD_METADATAIMAGE_FILE_SYSTEM_TYPE := f2fs
+TARGET_USERIMAGES_USE_F2FS := true
+TARGET_USERIMAGES_USE_EXT4 := true
+TARGET_USES_MKE2FS := true
+BOARD_HAS_LARGE_FILESYSTEM := true
+
+# ---------------------------------------------------------------------------
+# Recovery / TWRP
+# ---------------------------------------------------------------------------
+TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/recovery.fstab
+TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
+TARGET_RECOVERY_QCOM_RTC_FIX := true
+TARGET_SYSTEM_PROP += $(DEVICE_PATH)/system.prop
+RECOVERY_SDCARD_ON_DATA := true
+BOARD_HAS_NO_SELECT_BUTTON := true
+
+# FBE / metadata encryption (fscrypt policy 2, keydirectory on /metadata).
+BOARD_USES_METADATA_PARTITION := true
+TW_INCLUDE_CRYPTO := true
+TW_INCLUDE_CRYPTO_FBE := true
+TW_INCLUDE_FBE_METADATA_DECRYPT := true
+TW_USE_FSCRYPT_POLICY := 2
+TW_INCLUDE_OMAPI := false
+
+# Panel: 1272x2772 AMOLED, 120 Hz timing set 0 (dtbo AE106/AE174 panels),
+# ro.sf.lcd_density=560. Backlight node comes from init.recovery.qcom.rc.
+TARGET_SCREEN_WIDTH := 1272
+TARGET_SCREEN_HEIGHT := 2772
+TARGET_SCREEN_DENSITY := 560
+TW_THEME := portrait_hdpi
+TW_FRAMERATE := 120
+TW_BRIGHTNESS_PATH := "/sys/class/backlight/panel0-backlight/brightness"
+TW_MAX_BRIGHTNESS := 4095
+TW_DEFAULT_BRIGHTNESS := 1600
+TW_SCREEN_BLANK_ON_BOOT := false
+TW_NO_SCREEN_TIMEOUT := true
+
+# Modules that TWRP must probe itself (display + FocalTech FT3683G touch).
+# They exist in vendor_dlkm (mounted by TWRP) and in the vendor_boot ramdisk.
+TW_LOAD_VENDOR_MODULES := "msm_drm.ko msm_ext_display.ko drm_display_helper.ko panel_event_notifier.ko st_fts.ko oplus_bsp_tp_common.ko oplus_bsp_tp_custom.ko oplus_bsp_tp_notify.ko oplus_bsp_tp_focal_common.ko oplus_bsp_tp_ft3683g.ko oplus_ft3683g.ko"
+TW_LOAD_VENDOR_BOOT_MODULES := true
+
+TW_DEVICE_VERSION := RE6402L1
+TW_DEFAULT_LANGUAGE := zh_CN
+TW_EXTRA_LANGUAGES := true
+TW_DEFAULT_TIMEZONE := "Asia/Shanghai"
+TW_STATUS_ICONS_ALIGN := center
+
+TW_INCLUDE_FASTBOOTD := true
+TW_INCLUDE_LPDUMP := true
+TW_INCLUDE_LPTOOLS := true
+TW_ENABLE_ALL_PARTITION_TOOLS := true
+TW_ENABLE_FS_COMPRESSION := true
+TW_INCLUDE_FUSE_EXFAT := true
+TW_INCLUDE_FUSE_NTFS := true
+TW_INCLUDE_NTFS_3G := true
+TW_INCLUDE_7ZA := true
+TW_INCLUDE_REPACKTOOLS := true
+TW_USE_DMCTL := true
+TW_USE_TOOLBOX := true
+TW_HAS_MTP := true
+
+# Only our recovery.fstab is used: without this TWRP does a second pass with
+# the vendor fstab, which replaces the /data and /metadata entries.
+TW_SKIP_ADDITIONAL_FSTAB := true
+
+# Start on the main page instead of the decrypt page: this build carries no
+# KeyMint/Weaver stack, so that prompt could never succeed.
+TW_FORCE_STOCK_THEME_ON_BOOT := true
+
+# Keep recovery logging available for bring-up.
+TARGET_USES_LOGD := true
+TWRP_INCLUDE_LOGCAT := true
+TARGET_RECOVERY_DEVICE_MODULES += debuggerd strace ip
+RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/debuggerd
+RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/strace
+RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/ip
+
+include vendor/twrp/config/BoardConfigTWRP.mk
