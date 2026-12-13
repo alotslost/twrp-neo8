@@ -30,6 +30,31 @@ if [ ! -d "$TWRP_SRC/.repo" ]; then
     exit 1
 fi
 
+# 私有 blob 不进仓库，构建前必须先从固件里提出来（blobs/proprietary-files.txt）。
+check_blobs() {
+    local list="$REPO_DIR/blobs/proprietary-files.txt" line src dst path missing=0
+    [ -f "$list" ] || { echo "!! 找不到 $list" >&2; return 1; }
+    while IFS= read -r line; do
+        line="${line%%#*}"
+        [ -z "${line// /}" ] && continue
+        read -r src dst <<< "$line"
+        path="$REPO_DIR/device/realme/$DEVICE/$dst"
+        if [[ "$src" == */ ]]; then
+            [ -d "$path" ] && [ -n "$(ls -A "$path" 2>/dev/null)" ] || { echo "   缺: $dst" >&2; missing=1; }
+        else
+            [ -f "$path" ] || { echo "   缺: $dst" >&2; missing=1; }
+        fi
+    done < "$list"
+    return $missing
+}
+
+echo "==> 检查私有 blob"
+if ! check_blobs; then
+    echo "!! 设备树里缺少上面列出的私有 blob，先从固件提取：" >&2
+    echo "   sudo ./scripts/extract-blobs.sh <固件目录>" >&2
+    exit 1
+fi
+
 echo "==> 同步设备树到 $TWRP_SRC/device/realme/$DEVICE"
 mkdir -p "$TWRP_SRC/device/realme"
 rsync -a --delete "$REPO_DIR/device/realme/$DEVICE/" "$TWRP_SRC/device/realme/$DEVICE/"

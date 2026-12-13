@@ -87,19 +87,24 @@ make recoveryimage -j$(nproc)
 
 Output: `out/target/product/RE6402L1/recovery.img` (header v4, no kernel).
 
-Verified on the build machine (twrp-16.0, 2026-12-13):
+Verified on the build machine (twrp-16.0) and flashed to `recovery_a` of a
+retail RMX8899 on 2026-12-14:
 
 ```
-recovery.img  42,217,472 bytes
+recovery.img  104,857,600 bytes  (with AVB footer)
 header        v4, kernel_size = 0, cmdline = (empty)
 ramdisk       LZ4 legacy frame (bootable/recovery, TWRP 3.7.1_16)
-sha256        6bef6a6428f678f141a7d91af5e6ce994051f93442d049daa3d72487cc8e5cce
+sha256        2a7fe2dcd7afd8c6ad64ea37f5998ebfcee1190cbab78d19f5250ab80aea16ce
 ```
 
-Flash to the active slot only, keeping the other slot as a fallback:
+TWRP 3.7.1_16 boots, the display and the touch HAL come up and the KeyMint stack
+starts; `/data` decryption still fails (`INVALID_KEY_BLOB` from the KeyMint TA),
+see the status section of the repository README.
+
+Flash the `recovery_a` partition only, keeping the other slot as a fallback:
 
 ```bash
-fastboot --slot=a flash recovery recovery.img
+fastboot flash recovery_a recovery.img
 fastboot reboot recovery
 ```
 
@@ -110,11 +115,13 @@ fastboot reboot recovery
   `TW_LOAD_VENDOR_MODULES` from the mounted `vendor_dlkm` partition (and from
   the vendor_boot ramdisk via `TW_LOAD_VENDOR_BOOT_MODULES`). If the GUI does
   not come up, check `dmesg`/`recovery.log` for module probe failures first.
-* Data decryption needs the vendor KeyMint/Weaver stack
-  (`vendor/bin/hw/android.hardware.security.*`, `vendor/bin/qseecomd`,
-  OPlus `cryptoeng`/`weaver` services and their VINTF manifests). This tree
-  enables `TW_INCLUDE_CRYPTO`/metadata FBE but does **not** ship those
-  binaries; extract them from `vendor.img`/`odm.img` before expecting
-  `/data` decryption to work.
+* Data decryption needs the vendor KeyMint/Weaver stack. The tree enables
+  `TW_INCLUDE_CRYPTO`/metadata FBE and starts `vendor.qseecomd` /
+  `vendor.keymint` from `recovery/root/init.recovery.qcom.rc`, but the
+  binaries, their libraries and the three VINTF manifests are **not** shipped
+  in the repository: `scripts/extract-blobs.sh` copies them out of
+  `vendor.img`/`odm.img` into `recovery/root/` (see `blobs/proprietary-files.txt`
+  in the repository root). Without that step the build stops with a list of
+  missing files.
 * `oplusreserve2` (the stock recovery `/cache`) is intentionally not exposed
   as `/cache` to avoid formatting OPlus reserve data.

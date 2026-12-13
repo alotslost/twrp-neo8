@@ -1,3 +1,14 @@
+Subject: [PATCH] vold: FBE2 / 合成密码解密
+
+Decrypt.cpp: 本机 /data 是 FBE2（fileencryption=...:v2），TWRP 自带的 vold 只认
+旧格式，按 spblob 合成密码重写用户密钥解包（Weaver / Gatekeeper / keystore2），
+并加上 KeyMint 环境切换与 keystore2 数据库同步。
+
+KeyStorage.cpp: 不再把 KeyMint 升级后的 blob 落盘，否则已安装的系统再也打不开
+自己的密钥。
+
+Weaver1.cpp: 用 AServiceManager_waitForService 拿 AIDL Weaver，getConfig 重试。
+
 diff --git a/Decrypt.cpp b/Decrypt.cpp
 old mode 100755
 new mode 100644

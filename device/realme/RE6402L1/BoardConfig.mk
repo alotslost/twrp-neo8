@@ -38,6 +38,11 @@ ENABLE_SCHEDBOOST := true
 
 ALLOW_MISSING_DEPENDENCIES := true
 BUILD_BROKEN_DUP_RULES := true
+# system.prop overrides ro.build.version.release / ro.build.version.security_patch,
+# which the build already writes into the same prop.default; post_process_props
+# rejects that unless duplicate assignments are allowed. init takes the later
+# entry (see the comment in system.prop).
+BUILD_BROKEN_DUP_SYSPROP := true
 
 # ---------------------------------------------------------------------------
 # Kernel / boot image
@@ -239,6 +244,21 @@ TW_INCLUDE_FBE_METADATA_DECRYPT := true
 TW_USE_FSCRYPT_POLICY := 2
 TW_INCLUDE_OMAPI := false
 
+# onekeymint builds its HAL environment from three properties and refuses to
+# start when one of them is empty ("failed to match patchlevel regex"). The
+# build writes ro.vendor.build.security_patch=$(VENDOR_SECURITY_PATCH) into
+# ADDITIONAL_VENDOR_PROPERTIES, which TWRP also puts into the ramdisk's
+# prop.default; VENDOR_SECURITY_PATCH is undefined in the TWRP tree, so the
+# ramdisk would ship an empty vendor patch level. The other two properties
+# (ro.build.version.release / ro.build.version.security_patch) are overridden
+# in system.prop.
+VENDOR_SECURITY_PATCH := 2026-11-01
+
+# The FBE2 patch of system/vold switches the KeyMint environment to the values
+# of the installed OS with /system/bin/resetprop (so the hardware-backed keys
+# stay usable after the installed ROM is updated).
+TW_INCLUDE_RESETPROP := true
+
 # Panel: 1272x2772 AMOLED, 120 Hz timing set 0 (dtbo AE106/AE174 panels),
 # ro.sf.lcd_density=560. Backlight node comes from init.recovery.qcom.rc.
 TARGET_SCREEN_WIDTH := 1272
@@ -252,10 +272,18 @@ TW_DEFAULT_BRIGHTNESS := 1600
 TW_SCREEN_BLANK_ON_BOOT := false
 TW_NO_SCREEN_TIMEOUT := true
 
-# Modules that TWRP must probe itself (display + FocalTech FT3683G touch).
-# They exist in vendor_dlkm (mounted by TWRP) and in the vendor_boot ramdisk.
-TW_LOAD_VENDOR_MODULES := "msm_drm.ko msm_ext_display.ko drm_display_helper.ko panel_event_notifier.ko st_fts.ko oplus_bsp_tp_common.ko oplus_bsp_tp_custom.ko oplus_bsp_tp_notify.ko oplus_bsp_tp_focal_common.ko oplus_bsp_tp_ft3683g.ko oplus_ft3683g.ko"
+# Modules that TWRP must probe itself (display + FocalTech FT3683G touch +
+# QCA wcn7750 WiFi). They exist in vendor_dlkm (mounted by TWRP) and in the
+# vendor_boot ramdisk. Order matters: the cnss helpers before the wlan driver.
+TW_LOAD_VENDOR_MODULES := "msm_drm.ko msm_ext_display.ko drm_display_helper.ko panel_event_notifier.ko st_fts.ko oplus_bsp_tp_common.ko oplus_bsp_tp_custom.ko oplus_bsp_tp_notify.ko oplus_bsp_tp_focal_common.ko oplus_bsp_tp_ft3683g.ko oplus_ft3683g.ko cnss_utils.ko cnss_prealloc.ko cnss_plat_ipc_qmi_svc.ko cnss_nl.ko cnss2.ko qca_cld3_wcn7750.ko"
 TW_LOAD_VENDOR_BOOT_MODULES := true
+
+# WiFi: TWRP's WiFi page (gui2/backend/twrp_wifi_backend.cpp) drives
+# wpa_supplicant through wpa_cli and needs dhcpcd/ttyd, which the TWRP
+# prebuilts add when TW_INCLUDE_WIFI is set. wpa_supplicant/wpa_cli and the
+# WiFi configuration come from the firmware (blobs/proprietary-files.txt); the
+# service itself is defined in init.recovery.qcom.rc.
+TW_INCLUDE_WIFI := true
 
 TW_DEVICE_VERSION := RE6402L1
 TW_DEFAULT_LANGUAGE := zh_CN
@@ -280,10 +308,6 @@ TW_HAS_MTP := true
 # Only our recovery.fstab is used: without this TWRP does a second pass with
 # the vendor fstab, which replaces the /data and /metadata entries.
 TW_SKIP_ADDITIONAL_FSTAB := true
-
-# Start on the main page instead of the decrypt page: this build carries no
-# KeyMint/Weaver stack, so that prompt could never succeed.
-TW_FORCE_STOCK_THEME_ON_BOOT := true
 
 # Keep recovery logging available for bring-up.
 TARGET_USES_LOGD := true

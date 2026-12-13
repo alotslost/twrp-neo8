@@ -5,36 +5,64 @@
 # where ro.hardware=qcom comes from the vendor_boot bootconfig
 # (androidboot.hardware=qcom).
 #
-# Content mirrors the stock recovery ramdisk's /init.recovery.qcom.rc
-# (recovery.img of RMX8899_11.C.15), which is the authoritative source for
-# the backlight node and the USB controller of this board.
+# Besides the stock recovery bits (backlight, USB) this file brings up the
+# vendor services TWRP needs on this device:
+#   vendor.qseecomd      QSEECom daemon, owns /dev/smcinvoke
+#   vendor.keymint       onekeymint (KeyMint AIDL + secureclock + sharedsecret)
+#   vendor.touch-aidl-1  OPlus HBP touch HAL (focaltech FT3683G)
+#   wpa_supplicant       used by TWRP's WiFi page
+#
+# The binaries, libraries and VINTF manifests they need are extracted from the
+# retail firmware by scripts/extract-blobs.sh (see blobs/proprietary-files.txt).
 
 on init
     # Run the recovery permissive. The stock recovery policy is enforcing and
-    # does not know the labels of everything this ramdisk carries (touch daemon,
-    # keystore/health helpers); init switches to enforcing at ~11 s.
+    # does not know the labels of everything this ramdisk carries (touch HAL,
+    # KeyMint, qseecomd); init switches to enforcing at ~11 s.
     write /sys/fs/selinux/enforce 0
 
     # panel0-backlight is the OPlus/KMD backlight node of the 1272x2772 panel.
     write /sys/class/backlight/panel0-backlight/brightness 200
     setprop sys.usb.configfs 1
 
+    # The touch HAL loads its firmware through the sysfs fallback.
+    write /proc/sys/kernel/firmware_config/force_sysfs_fallback 1
+
+    # qseecomd and the KeyMint HAL share /dev/smcinvoke and the qcom dma-heaps.
+    # The nodes are created root:root 0600 before ueventd can apply its rules,
+    # which locks the HAL (uid system) out of the TA.
+    chown system drmrpc /dev/smcinvoke
+    chmod 0660 /dev/smcinvoke
+    chown system system /dev/dma_heap/qcom,display
+    chown system system /dev/dma_heap/qcom,qseecom
+    chown system system /dev/dma_heap/qcom,qseecom-ta
+    chown system system /dev/dma_heap/qcom,secure-non-pixel
+    chown system system /dev/dma_heap/qcom,secure-pixel
+    chown system system /dev/dma_heap/qcom,system
+    chmod 0666 /dev/dma_heap/qcom,display
+    chmod 0666 /dev/dma_heap/qcom,qseecom
+    chmod 0666 /dev/dma_heap/qcom,qseecom-ta
+    chmod 0666 /dev/dma_heap/qcom,secure-non-pixel
+    chmod 0666 /dev/dma_heap/qcom,secure-pixel
+    chmod 0666 /dev/dma_heap/qcom,system
+
+    mkdir /vendor/firmware_mnt 0771 system system
+    mkdir /tmp/recovery/sockets 0770 root root
+
+    # KeyMint has to answer before TWRP tries to decrypt /data.
+    start vendor.qseecomd
+    start vendor.keymint
+
 on property:ro.boot.usbcontroller=*
     setprop sys.usb.controller ${ro.boot.usbcontroller}
-    wait /sys/bus/platform/devices/${ro.boot.usb.dwc3_msm:-a600000.ssusb}/mode
-    write /sys/bus/platform/devices/${ro.boot.usb.dwc3_msm:-a600000.ssusb}/mode peripheral
+    wait /sys/bus/platform/devices/${ro.boot.dwc3_msm:-a600000.ssusb}/mode
+    write /sys/bus/platform/devices/${ro.boot.dwc3_msm:-a600000.ssusb}/mode peripheral
     wait /sys/class/udc/${ro.boot.usbcontroller} 1
 
 on fs
     wait /dev/block/platform/soc/${ro.boot.bootdevice}
     symlink /dev/block/platform/soc/${ro.boot.bootdevice} /dev/block/bootdevice
 
-# ---- OPlus touch (Synaptics TCM/HBP daemon) -------------------------------
-# The panel of this unit is
-#   mdss_dsi_panel_AE106_P_1_A0037_dsc_cmd:focaltech-ft3683g
-# and the touch IC that actually binds is synaptics-s3910 (tcm_spi), so the
-# stock recovery's touchDaemon together with its HBP device nodes is what makes
-# /dev/input/event* report coordinates.
 on boot
     # init.rc sets panic_on_oops=1; keep an oops from killing the session while
     # bringing the recovery up.
@@ -47,22 +75,56 @@ on boot
     mkdir /data/vendor/touch/log 0771 system system
     mkdir /data/vendor/touch/simulate 0771 system system
 
+    # HBP (host-based protocol) nodes of the focaltech FT3683G touch IC.
     chown system system /dev/hbp_core
     chown system system /dev/hbp0
-    chown system system /dev/hbp1
-    chmod 660 /dev/hbp_core
-    chmod 660 /dev/hbp0
-    chmod 660 /dev/hbp1
-    chown system system /dev/tcm_hbp0
-    chmod 0777 /dev/tcm_hbp0
+    chmod 0660 /dev/hbp_core
+    chmod 0660 /dev/hbp0
 
-# Start the touch daemon once TWRP's recovery binary is up, so that the HBP
-# nodes and /vendor are in place.
-on property:init.svc.recovery=running
-    start touchDaemon
+    # WiFi: the wlan driver pulls its firmware from the modem partition. The
+    # bootloader of this device passes androidboot.slot_suffix (_a/_b), not
+    # androidboot.slot.
+    mount vfat /dev/block/bootdevice/by-name/modem${ro.boot.slot_suffix} /vendor/firmware_mnt ro
 
-service touchDaemon /system/bin/touchDaemon
+    start vendor.touch-aidl-1
+
+# ---- QSEE / KeyMint --------------------------------------------------------
+# Same user/group as the vendor init files (vendor/etc/init/qseecomd.rc and
+# android.hardware.security.onekeymint-service-qti.rc), minus the pieces that
+# only make sense on a booted system.
+service vendor.qseecomd /vendor/bin/qseecomd
     class core
     user root
-    group system input root
+    group root drmrpc
+    socket notify-topology stream 660 system drmrpc
+    seclabel u:r:recovery:s0
+
+service vendor.keymint /vendor/bin/hw/android.hardware.security.onekeymint-service-qti
+    class early_hal
+    user system
+    group system drmrpc
+    seclabel u:r:recovery:s0
+
+# ---- OPlus touch -----------------------------------------------------------
+# The panel of this unit is mdss_dsi_panel_AE106_P_1_A0037_dsc_cmd with a
+# focaltech FT3683G touch IC. The IC is driven through the OPlus HBP stack
+# (/sys/class/hbp_core -> /dev/hbp0), which is managed by this AIDL HAL.
+service vendor.touch-aidl-1 /odm/bin/hw/vendor-oplus-hardware-touch-V2-service
+    class hal
+    user root
+    group root system input inet
+    capabilities SYS_NICE
+    socket hidl2touchdaemon_client dgram 0660 root inet
+    socket hidl2touchdaemon_server dgram 0660 root inet
+    seclabel u:r:recovery:s0
+
+# ---- WiFi ------------------------------------------------------------------
+# TWRP's WiFi page drives wpa_supplicant through wpa_cli -i wlan0
+# -p /tmp/recovery/sockets and starts/stops it with ctl.start/ctl.stop.
+service wpa_supplicant /vendor/bin/hw/wpa_supplicant -O/tmp/recovery/sockets -i wlan0 -Dnl80211 -c/vendor/etc/wifi/wpa_supplicant.conf
+    class main
+    user root
+    group wifi inet
+    disabled
+    oneshot
     seclabel u:r:recovery:s0

@@ -1,0 +1,61 @@
+# Proprietary files the TWRP ramdisk of realme Neo8 (RMX8899 / RE6402L1) needs.
+#
+#   <partition>:<path>   <destination below device/realme/RE6402L1>
+#
+# A trailing slash on the source means "the whole directory".
+# scripts/extract-blobs.sh copies these files out of the firmware images and
+# verifies every single one of them against blobs/blobs.manifest (sha256 + size).
+# None of these files is redistributed in this repository.
+#
+# ---- QSEE / KeyMint -------------------------------------------------------
+# /data is FBE + metadata encrypted, so TWRP cannot mount it without the KeyMint
+# HAL unwrapping /metadata/vold/metadata_encryption/key/keymaster_key_blob.
+vendor:bin/qseecomd                          recovery/root/vendor/bin/qseecomd
+vendor:bin/hw/android.hardware.security.onekeymint-service-qti    recovery/root/vendor/bin/hw/android.hardware.security.onekeymint-service-qti
+
+# Libraries qseecomd and onekeymint load from /vendor/lib64 (the recovery
+# ramdisk carries its own copies of the NDK/system libraries they also need).
+vendor:lib64/libQSEEComAPI.so                recovery/root/vendor/lib64/libQSEEComAPI.so
+vendor:lib64/libdrmfs.so                     recovery/root/vendor/lib64/libdrmfs.so
+vendor:lib64/libminkdescriptor.so            recovery/root/vendor/lib64/libminkdescriptor.so
+vendor:lib64/libdmabufheap.so                recovery/root/vendor/lib64/libdmabufheap.so
+vendor:lib64/libqcbor.so                     recovery/root/vendor/lib64/libqcbor.so
+vendor:lib64/libdiag.so                      recovery/root/vendor/lib64/libdiag.so
+vendor:lib64/libseclog.so                    recovery/root/vendor/lib64/libseclog.so
+vendor:lib64/libssd.so                       recovery/root/vendor/lib64/libssd.so
+vendor:lib64/libqisl.so                      recovery/root/vendor/lib64/libqisl.so
+vendor:lib64/libspl.so                       recovery/root/vendor/lib64/libspl.so
+vendor:lib64/libdrmtime.so                   recovery/root/vendor/lib64/libdrmtime.so
+vendor:lib64/libops.so                       recovery/root/vendor/lib64/libops.so
+vendor:lib64/libgpt.so                       recovery/root/vendor/lib64/libgpt.so
+vendor:lib64/libGPreqcancel.so               recovery/root/vendor/lib64/libGPreqcancel.so
+vendor:lib64/libGPreqcancel_svc.so           recovery/root/vendor/lib64/libGPreqcancel_svc.so
+vendor:lib64/librpmb.so                      recovery/root/vendor/lib64/librpmb.so
+vendor:lib64/libtime_genoff.so               recovery/root/vendor/lib64/libtime_genoff.so
+vendor:lib64/libdrm.so                       recovery/root/vendor/lib64/libdrm.so
+vendor:lib64/vendor.qti.hardware.display.config-V7-ndk.so    recovery/root/vendor/lib64/vendor.qti.hardware.display.config-V7-ndk.so
+vendor:lib64/android.hardware.common-V2-ndk.so               recovery/root/vendor/lib64/android.hardware.common-V2-ndk.so
+
+# The recovery servicemanager only reads /system/etc/vintf (libvintf's recovery
+# path), so the three HAL manifests onekeymint registers have to live there -
+# a HAL that is not declared in VINTF cannot be registered.
+vendor:etc/vintf/manifest/android.hardware.security.onekeymint-service-qti.xml     recovery/root/system/etc/vintf/manifest/android.hardware.security.onekeymint-service-qti.xml
+vendor:etc/vintf/manifest/android.hardware.security.secureclock-service-qti.xml    recovery/root/system/etc/vintf/manifest/android.hardware.security.secureclock-service-qti.xml
+vendor:etc/vintf/manifest/android.hardware.security.sharedsecret-service-qti.xml   recovery/root/system/etc/vintf/manifest/android.hardware.security.sharedsecret-service-qti.xml
+
+# ---- OPlus touch (focaltech FT3683G over the HBP stack) --------------------
+odm:bin/hw/vendor-oplus-hardware-touch-V2-service    recovery/root/odm/bin/hw/vendor-oplus-hardware-touch-V2-service
+odm:lib64/libtensorflowlite_oplus.so                 recovery/root/system/lib64/libtensorflowlite_oplus.so
+odm:lib64/libolc_vnd.so                              recovery/root/system/lib64/libolc_vnd.so
+odm:lib64/vendor.oplus.hardware.touch-V1-ndk.so      recovery/root/system/lib64/vendor.oplus.hardware.touch-V1-ndk.so
+odm:lib64/vendor.oplus.hardware.touch-V2-ndk.so      recovery/root/system/lib64/vendor.oplus.hardware.touch-V2-ndk.so
+odm:lib64/vendor.oplus.hardware.olc2-V3-ndk.so       recovery/root/system/lib64/vendor.oplus.hardware.olc2-V3-ndk.so
+# Touch firmware and algorithm libraries of this panel (icName ft3683g).
+odm:firmware/tp/u9/                                  recovery/root/vendor/firmware/tp/u9/
+
+# ---- WiFi ------------------------------------------------------------------
+# TWRP's WiFi page talks to wpa_supplicant through wpa_cli.
+vendor:bin/hw/wpa_supplicant                         recovery/root/vendor/bin/hw/wpa_supplicant
+vendor:bin/wpa_cli                                   recovery/root/vendor/bin/wpa_cli
+vendor:etc/wifi/                                     recovery/root/vendor/etc/wifi/
+odm:etc/wifi/                                        recovery/root/odm/etc/wifi/

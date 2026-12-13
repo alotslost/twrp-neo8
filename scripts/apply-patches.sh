@@ -27,15 +27,20 @@ while IFS= read -r p; do
         exit 1
     fi
     if git -C "$dir" apply --reverse --check "$p" >/dev/null 2>&1; then
-        echo "skip    $rel (已应用)"
+        state="skip    "; note=" (已应用)"
     elif git -C "$dir" apply --check "$p" >/dev/null 2>&1; then
         git -C "$dir" apply "$p"
-        echo "apply   $rel"
+        state="apply   "; note=""
         count=$((count + 1))
     else
         echo "FAILED  $rel 无法应用，请先恢复 TWRP 源码树到上游状态" >&2
         exit 1
     fi
+    echo "${state}${rel}${note}"
+    # 打印每处改动的摘要：补丁主题 + 改到的文件。
+    subject=$(sed -n 's/^Subject: \[PATCH[^]]*\] *//p' "$p" | head -1)
+    [ -n "$subject" ] && echo "        摘要: $subject"
+    grep '^+++ b/' "$p" | sed 's|^+++ b/|        改动: |'
 done < <(find "$REPO_DIR/patches" -name '*.patch' | sort)
 
 echo "本次应用 $count 个补丁"

@@ -10,3 +10,17 @@
 
 # 1272x2772 panel, 560 dpi per ro.sf.lcd_density.
 ro.sf.lcd_density=560
+
+# KeyMint builds its HAL environment (os_version / os_patchlevel /
+# vendor_patchlevel) from these properties and hands it to the TA with
+# SetHalInfo. They must be the values of the installed OS, not the ones of the
+# TWRP build, otherwise the TA refuses the metadata-encryption key blob.
+#   system/build.prop : ro.build.version.release=17
+#                       ro.build.version.security_patch=2026-11-01
+#   vendor/build.prop : ro.vendor.build.security_patch=2026-11-01 (set through
+#                       VENDOR_SECURITY_PATCH in BoardConfig.mk)
+# The build already writes the first two into prop.default (16 / 2025-06-05);
+# this file is concatenated after them and init keeps the later entry, which is
+# why BoardConfig.mk sets BUILD_BROKEN_DUP_SYSPROP.
+ro.build.version.release=17
+ro.build.version.security_patch=2026-11-01
