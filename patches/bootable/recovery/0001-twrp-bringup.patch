@@ -1,5 +1,5 @@
 diff --git a/etc/init.rc b/etc/init.rc
-index 25921ca..ba53f9d 100644
+index 25921ca..d262dd7 100644
 --- a/etc/init.rc
 +++ b/etc/init.rc
 @@ -2,6 +2,7 @@ import /init.recovery.logd.rc
@@ -10,7 +10,7 @@ index 25921ca..ba53f9d 100644
  import /init.recovery.${ro.hardware}.rc
  
  on early-init
-@@ -61,20 +62,15 @@ on init
+@@ -61,19 +62,18 @@ on init
      write /proc/sys/kernel/panic_on_oops 1
      write /proc/sys/vm/max_map_count 1000000
  
@@ -25,16 +25,17 @@ index 25921ca..ba53f9d 100644
      chmod 0666 /dev/binderfs/hwbinder
      chmod 0666 /dev/binderfs/binder
      chmod 0666 /dev/binderfs/vndbinder
--
--    # Start essential services
--    start servicemanager
 +    symlink /dev/binderfs/binder /dev/binder
 +    symlink /dev/binderfs/hwbinder /dev/hwbinder
 +    symlink /dev/binderfs/vndbinder /dev/vndbinder
  
+-    # Start essential services
++    # binder AIDL 客户端（recovery 自己、keystore2、touchDaemon）都要等
++    # servicemanager.ready，不启动它会一直卡在 “Waited for servicemanager.ready”。
+     start servicemanager
+ 
      # Create location for fs_mgr to store abbreviated output from filesystem
-     # checker programs.
-@@ -87,6 +83,8 @@ on boot
+@@ -87,6 +87,8 @@ on boot
  
      class_start default
      class_start hal
@@ -43,7 +44,7 @@ index 25921ca..ba53f9d 100644
  
  on firmware_mounts_complete
      rm /dev/.booting
-@@ -132,6 +130,7 @@ service charger /system/bin/charger
+@@ -132,6 +134,7 @@ service charger /system/bin/charger
      user root
  
  service recovery /system/bin/recovery
@@ -51,7 +52,7 @@ index 25921ca..ba53f9d 100644
      socket recovery stream 422 system system
      seclabel u:r:recovery:s0
      user root
-@@ -152,6 +151,16 @@ on property:ro.debuggable=1
+@@ -152,6 +155,16 @@ on property:ro.debuggable=1
  on fs && property:ro.debuggable=1
      setprop sys.usb.config adb
  
