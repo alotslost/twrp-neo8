@@ -50,6 +50,7 @@ BOARD_KERNEL_IMAGE_NAME := Image
 BOARD_BOOT_HEADER_VERSION := 4
 BOARD_KERNEL_PAGESIZE := 4096
 TARGET_PREBUILT_KERNEL := $(DEVICE_PATH)/prebuilt/kernel
+BOARD_KERNEL_CMDLINE := androidboot.selinux=permissive
 
 # GKI device: the stock kernel stays in boot, TWRP only replaces the ramdisk
 # of the recovery partition (recovery.img is ramdisk-only, header v4).
@@ -63,11 +64,27 @@ BOARD_RAMDISK_USE_LZ4 := true
 BOARD_MKBOOTIMG_ARGS += --header_version $(BOARD_BOOT_HEADER_VERSION)
 BOARD_MKBOOTIMG_ARGS += --pagesize $(BOARD_KERNEL_PAGESIZE)
 BOARD_RECOVERY_MKBOOTIMG_ARGS := $(BOARD_MKBOOTIMG_ARGS)
+# 设备 bootloader 会比对镜像头里的 os_version / os_patch_level（anti-rollback），
+# 用比设备固件更高的值，避免被当成降级镜像直接踢回 fastboot。
+BOARD_RECOVERY_MKBOOTIMG_ARGS += --os_version 99.87.36
+BOARD_RECOVERY_MKBOOTIMG_ARGS += --os_patch_level 2099-12
 
 # ---------------------------------------------------------------------------
 # A/B + dynamic partitions
 # ---------------------------------------------------------------------------
 AB_OTA_UPDATER := true
+BOARD_RECOVERY_NEEDS_BOOTLOADER_CONTROL := true
+
+# 原厂 recovery.img 带 AVB footer：SHA256_RSA4096、Rollback Index 1、Location 0。
+# 不生成 footer 时镜像结构与原厂不一致，按原厂参数补齐。
+BOARD_AVB_ENABLE := true
+BOARD_AVB_ALGORITHM := SHA256_RSA4096
+BOARD_AVB_KEY_PATH := external/avb/test/data/testkey_rsa4096.pem
+BOARD_AVB_RECOVERY_KEY_PATH := $(BOARD_AVB_KEY_PATH)
+BOARD_AVB_RECOVERY_ALGORITHM := $(BOARD_AVB_ALGORITHM)
+BOARD_AVB_RECOVERY_ROLLBACK_INDEX := 1
+BOARD_AVB_RECOVERY_ROLLBACK_INDEX_LOCATION := 0
+BOARD_VBMETAIMAGE_PARTITION_SIZE := 65536
 TARGET_NO_RECOVERY := false
 TARGET_OTA_ASSERT_DEVICE := RE6402L1
 
