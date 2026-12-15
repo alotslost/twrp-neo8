@@ -7,7 +7,7 @@ Android 17 / vendor Android 16，A/B + 动态分区）的 TWRP recovery 设备�
 - 当前版本：`v1.0.0`（tag `v1.0.0`）
 - 上游 TWRP：<https://github.com/TWRP-Test/platform_manifest_twrp_aosp.git>，分支 `twrp-16.0`（TWRP 3.7.1_16）
 - 固件基线：`RMX8899_11.C.15_1150_202611051832`
-- 测试机：RMX8899 零售机，序列号 `<redacted>`
+- 测试机：RMX8899 零售机
 
 这个仓库只放"构建 Neo8 recovery 需要的东西"：设备树、上游补丁、私有文件清单和脚本；
 TWRP 源码本身不在这里。调试过程、排查步骤和踩坑记录见 [DEBUG-NOTES.md](DEBUG-NOTES.md)，
