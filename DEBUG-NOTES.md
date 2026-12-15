@@ -8,9 +8,9 @@
 - 源码树：`/data/android/twrp`（`TWRP_SRC` 默认值，分支 `twrp-16.0`）
 - 本仓库副本（git 仓库）：`/data/android/rmx8899/twrp-neo8`，脚本从仓库根目录执行
 - 构建：`./scripts/build.sh`（内部 rsync 设备树 -> `git init/add/commit` -> 打补丁 -> lunch -> make recoveryimage）
-- 测试机：零售机 RMX8899，序列号 `<redacted>`
+- 测试机：零售机 RMX8899（序列号已脱敏）
 - 只允许 `fastboot flash recovery_a`，`_b` 槽位保留原厂 recovery 作为退路
-- 刷机前确认 `原厂分区备份/` 里的原厂分区备份在位（含 `modemst1`/`modemst2` 等关键分区）
+- 刷机前确认原厂分区备份在位（含 `modemst1`/`modemst2` 等关键分区）
 - 每轮 recovery 验证后都必须重启回系统，复验开机、双 SIM、WiFi
 - 固件基线：`RMX8899_11.C.15_1150_202611051832`（vendor/odm EROFS 镜像在
   `/data/android/rmx8899/firmware-partitions/`）
@@ -273,11 +273,11 @@ ro.crypto.fs_crypto_blkdev=/dev/block/mapper/userdata
   - `wifi-loader` 日志末尾：`wlan0 is up` / `wlan0 ready after 0s` /
     `wpa_supplicant running; control socket after 100ms`；
   - `wpa_cli -i wlan0 -p /tmp/recovery/sockets scan` 返回 `OK`，
-    `scan_results` 扫到 14 个真实 SSID（`示例 SSID`、`示例 SSID` 等）；
+    `scan_results` 扫到 14 个真实 SSID（名称已脱敏）；
   - `wifi_sta_start` 日志：`mode 3 combinations=3 sta=1` /
     `configured chip mode 3` / `sta iface created` / `wlan0 registered`。
 - 验证后重启回系统：`sys.boot_completed=1`，双 SIM `LOADED,LOADED`，
-  WiFi 自动连接 `示例 SSID`（`<设备 IP>`），开机/网络正常。
+  WiFi 自动连接正常（SSID/IP 已脱敏），开机/网络正常。
 
 ## 6. 构建系统与脚本坑
 

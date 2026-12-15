@@ -12,8 +12,7 @@
 # The mount is read-write: the KeyMint/Weaver stack keeps its state in
 # /mnt/vendor/persist/data and the TEE refuses key operations (INVALID_KEY_BLOB)
 # when it cannot update it. The partition was backed up byte for byte before
-# this was enabled (原厂分区备份, persist.img, sha256 <redacted>...), and no
-# other writer is expected in recovery.
+# this was enabled, and no other writer is expected in recovery.
 #
 # init cannot wait for the by-name link inside an "on init" action (ueventd has
 # not created it yet at that point), which is why this is a script.

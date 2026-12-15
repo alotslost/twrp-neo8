@@ -144,8 +144,7 @@ fastboot flash recovery_a out/recovery-<时间戳>.img
 fastboot reboot recovery
 ```
 
-刷机前确认备份在位（测试环境：`原厂分区备份/` 中保存了原厂分区镜像，包括
-`modemst1`/`modemst2` 等关键分区）。
+刷机前确认已备份原厂分区镜像（包括 `modemst1`/`modemst2` 等关键分区）。
 
 ### 安全测试建议
 
@@ -211,12 +210,11 @@ df /sdcard: /dev/block/dm-33 216G 4.8G 211G 3%
   `wlan0 is up` / `wlan0 ready after 0s` /
   `wpa_supplicant running; control socket after 100ms`。
 - 扫描：`wpa_cli -i wlan0 -p /tmp/recovery/sockets scan` 返回 `OK`，
-  `scan_results` 列出 14 个真实 SSID（含 `示例 SSID`、`示例 SSID`、
-  `示例 SSID` 等）。`wifi_sta_start` 日志：
+  `scan_results` 列出 14 个真实 SSID（名称已脱敏）。`wifi_sta_start` 日志：
   `mode 3 combinations=3 sta=1` / `configured chip mode 3` / `sta iface created` /
   `wlan0 registered`。
 - 重启回系统复验：`sys.boot_completed=1`，双 SIM `LOADED,LOADED`，
-  WiFi 连接 `示例 SSID`（`<设备 IP>`）正常。
+  WiFi 自动连接正常（SSID/IP 已脱敏）。
 
 ## 上游补丁概览
 
