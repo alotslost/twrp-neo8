@@ -45,6 +45,9 @@ vendor:etc/vintf/manifest/android.hardware.security.sharedsecret-service-qti.xml
 
 # ---- OPlus touch (focaltech FT3683G over the HBP stack) --------------------
 odm:bin/hw/vendor-oplus-hardware-touch-V2-service    recovery/root/odm/bin/hw/vendor-oplus-hardware-touch-V2-service
+# Same VINTF rule as onekeymint: without this manifest the touch HAL cannot
+# register its IOplusTouch/default instance and aborts with SIGABRT.
+odm:etc/vintf/manifest/manifest_touch_aidl.xml       recovery/root/system/etc/vintf/manifest/manifest_touch_aidl.xml
 odm:lib64/libtensorflowlite_oplus.so                 recovery/root/system/lib64/libtensorflowlite_oplus.so
 odm:lib64/libolc_vnd.so                              recovery/root/system/lib64/libolc_vnd.so
 odm:lib64/vendor.oplus.hardware.touch-V1-ndk.so      recovery/root/system/lib64/vendor.oplus.hardware.touch-V1-ndk.so
@@ -54,8 +57,198 @@ odm:lib64/vendor.oplus.hardware.olc2-V3-ndk.so       recovery/root/system/lib64/
 odm:firmware/tp/u9/                                  recovery/root/vendor/firmware/tp/u9/
 
 # ---- WiFi ------------------------------------------------------------------
-# TWRP's WiFi page talks to wpa_supplicant through wpa_cli.
+# TWRP's WiFi page talks to wpa_supplicant through wpa_cli, which it runs by
+# name, so wpa_cli has to be in the recovery PATH (/system/bin).
 vendor:bin/hw/wpa_supplicant                         recovery/root/vendor/bin/hw/wpa_supplicant
-vendor:bin/wpa_cli                                   recovery/root/vendor/bin/wpa_cli
+vendor:bin/wpa_cli                                   recovery/root/system/bin/wpa_cli
 vendor:etc/wifi/                                     recovery/root/vendor/etc/wifi/
 odm:etc/wifi/                                        recovery/root/odm/etc/wifi/
+# The WCN7750 driver only registers wlan0 once it has its board data file (BDF)
+# and the regulatory database, and both are served by cnss-daemon over QMI.
+# Without it icnss2 stays at "fwstatus_not_ready : regdb_loadfail : bdf_loadfail".
+vendor:bin/cnss-daemon                               recovery/root/vendor/bin/cnss-daemon
+vendor:lib64/libqmi_cci.so                           recovery/root/vendor/lib64/libqmi_cci.so
+vendor:lib64/libqmi_common_so.so                     recovery/root/vendor/lib64/libqmi_common_so.so
+vendor:lib64/libqmi_encdec.so                        recovery/root/vendor/lib64/libqmi_encdec.so
+vendor:lib64/libnl.so                                recovery/root/vendor/lib64/libnl.so
+vendor:lib64/libcld80211.so                          recovery/root/vendor/lib64/libcld80211.so
+vendor:lib64/libperipheral_client.so                 recovery/root/vendor/lib64/libperipheral_client.so
+vendor:lib64/libmdmdetect.so                         recovery/root/vendor/lib64/libmdmdetect.so
+# The wifi HAL owns the STA bring-up: qca_cld3 registers wlan0 only after
+# android.hardware.wifi-service triggers it (it writes the OPlus /dev/wlan
+# switch from its binder threads). Its library closure is mostly vendor-side.
+vendor:bin/hw/android.hardware.wifi-service          recovery/root/vendor/bin/hw/android.hardware.wifi-service
+vendor:etc/vintf/manifest/android.hardware.wifi-service.xml  recovery/root/system/etc/vintf/manifest/android.hardware.wifi-service.xml
+vendor:lib64/libwifi-hal.so                          recovery/root/vendor/lib64/libwifi-hal.so
+vendor:lib64/libwifi-system-iface.so                 recovery/root/vendor/lib64/libwifi-system-iface.so
+vendor:lib64/libxml2.so                              recovery/root/vendor/lib64/libxml2.so
+vendor:lib64/android.hardware.wifi-V3-ndk.so         recovery/root/vendor/lib64/android.hardware.wifi-V3-ndk.so
+vendor:lib64/android.hardware.wifi.common-V2-ndk.so  recovery/root/vendor/lib64/android.hardware.wifi.common-V2-ndk.so
+vendor:lib64/libpasn.so                              recovery/root/vendor/lib64/libpasn.so
+vendor:lib64/libssl.so                               recovery/root/vendor/lib64/libssl.so
+vendor:lib64/libcrypto.so                            recovery/root/vendor/lib64/libcrypto.so
+vendor:lib64/libkeystore-engine-wifi-hidl.so         recovery/root/vendor/lib64/libkeystore-engine-wifi-hidl.so
+vendor:lib64/android.system.keystore2-V1-ndk.so      recovery/root/vendor/lib64/android.system.keystore2-V1-ndk.so
+vendor:lib64/android.hardware.security.keymint-V1-ndk.so  recovery/root/vendor/lib64/android.hardware.security.keymint-V1-ndk.so
+
+# ---- TEE file service, Weaver, StrongBox, Gatekeeper ----------------------
+# onekeymint and the TMS HALs reach the TEE's file service through the Mink
+# "opener" socket of hlosminkdaemon (ssgtzd + hlos_mink_opener). Without it the
+# TEE answers key operations with INVALID_KEY_BLOB (-33).
+vendor:bin/hlosminkdaemon                            recovery/root/vendor/bin/hlosminkdaemon
+vendor:bin/hw/vendor.qti.hardware.minkipcbinder@1.0-service recovery/root/vendor/bin/hw/vendor.qti.hardware.minkipcbinder@1.0-service
+vendor:etc/ssg/ta_config.json                        recovery/root/vendor/etc/ssg/ta_config.json
+# hlosminkdaemon dlopens libtaautoload.so, which reads ta_config.json and hands
+# the ta_paths to the TEE. Without the library the daemon tears its smcinvoke
+# servers down again right after starting and the TEE cannot open any TA image,
+# so the TMS eSE HAL fails with IGPAppClient_openSession ret=11.
+vendor:lib64/libtaautoload.so                         recovery/root/vendor/lib64/libtaautoload.so
+# The ODM TMS HALs are installed under /vendor/bin/hw (and their libraries into
+# /vendor/lib64) so the ramdisk does not need the real /odm partition mounted
+# when init starts them. The service definitions in init.recovery.qcom.rc use
+# these paths.
+odm:bin/hw/android.hardware.security.keymint-service-strongbox-tms recovery/root/vendor/bin/hw/android.hardware.security.keymint-service-strongbox-tms
+odm:bin/hw/android.hardware.weaver-service-tms       recovery/root/vendor/bin/hw/android.hardware.weaver-service-tms
+vendor:bin/hw/android.hardware.gatekeeper-rust-service-qti recovery/root/vendor/bin/hw/android.hardware.gatekeeper-rust-service-qti
+# VINTF manifests of the HALs above: the recovery servicemanager only reads
+# /system/etc/vintf/manifest, a HAL that is not declared there cannot register.
+odm:etc/vintf/manifest/android.hardware.security.keymint3-service-strongbox-tms.xml recovery/root/system/etc/vintf/manifest/android.hardware.security.keymint3-service-strongbox-tms.xml
+odm:etc/vintf/manifest/android.hardware.security.sharedsecret3-service-strongbox-tms.xml recovery/root/system/etc/vintf/manifest/android.hardware.security.sharedsecret3-service-strongbox-tms.xml
+odm:etc/vintf/manifest/android.hardware.weaver-service-tms.xml recovery/root/system/etc/vintf/manifest/android.hardware.weaver-service-tms.xml
+vendor:etc/vintf/manifest/android.hardware.gatekeeper-service-qti.xml recovery/root/system/etc/vintf/manifest/android.hardware.gatekeeper-service-qti.xml
+vendor:etc/vintf/manifest/vendor.qti.hardware.minkipcbinder-service.xml recovery/root/system/etc/vintf/manifest/vendor.qti.hardware.minkipcbinder-service.xml
+
+# Transitive DT_NEEDED closure of the five binaries above (readelf walk over
+# vendor.img/odm.img). Files that already appear earlier in this list are not
+# repeated.
+odm:lib64/lib_android_keymaster_keymint_utils.so     recovery/root/vendor/lib64/lib_android_keymaster_keymint_utils.so
+odm:lib64/ese_weaver_rescue.tms.so                   recovery/root/vendor/lib64/ese_weaver_rescue.tms.so
+odm:lib64/libsoft_attestation_cert.so                recovery/root/vendor/lib64/libsoft_attestation_cert.so
+odm:lib64/libsecurity_event_dcs_vnd.so               recovery/root/vendor/lib64/libsecurity_event_dcs_vnd.so
+odm:lib64/vendor.oplus.hardware.weaver-V1-ndk.so     recovery/root/vendor/lib64/vendor.oplus.hardware.weaver-V1-ndk.so
+odm:lib64/ese_weaver.tms.so                          recovery/root/vendor/lib64/ese_weaver.tms.so
+odm:lib64/vendor.oplus.hardware.keymint-V1-ndk.so    recovery/root/vendor/lib64/vendor.oplus.hardware.keymint-V1-ndk.so
+odm:lib64/android.hardware.weaver-V2-ndk.so          recovery/root/vendor/lib64/android.hardware.weaver-V2-ndk.so
+odm:lib64/android.hardware.security.sharedsecret-V1-ndk.so recovery/root/vendor/lib64/android.hardware.security.sharedsecret-V1-ndk.so
+odm:lib64/libjc_keymint_transport.tms.so             recovery/root/vendor/lib64/libjc_keymint_transport.tms.so
+odm:lib64/libcppcose_rkp.so                          recovery/root/vendor/lib64/libcppcose_rkp.so
+odm:lib64/libcppbor.so                               recovery/root/vendor/lib64/libcppbor.so
+odm:lib64/libcppbor_external.so                      recovery/root/vendor/lib64/libcppbor_external.so
+odm:lib64/android.se.omapi-V1-ndk.so                 recovery/root/vendor/lib64/android.se.omapi-V1-ndk.so
+odm:lib64/android.hardware.secure_element@1.2.so     recovery/root/vendor/lib64/android.hardware.secure_element@1.2.so
+odm:lib64/android.hardware.security.keymint-V3-ndk.so recovery/root/vendor/lib64/android.hardware.security.keymint-V3-ndk.so
+odm:lib64/android.hardware.secure_element@1.1.so     recovery/root/vendor/lib64/android.hardware.secure_element@1.1.so
+odm:lib64/libjc_keymint.tms.so                       recovery/root/vendor/lib64/libjc_keymint.tms.so
+odm:lib64/libkeymaster_portable.so                   recovery/root/vendor/lib64/libkeymaster_portable.so
+vendor:lib64/libhardware.so                          recovery/root/vendor/lib64/libhardware.so
+vendor:lib64/libidl.so                               recovery/root/vendor/lib64/libidl.so
+vendor:lib64/server_configurable_flags.so            recovery/root/vendor/lib64/server_configurable_flags.so
+vendor:lib64/libsbprovision.so                       recovery/root/vendor/lib64/libsbprovision.so
+vendor:lib64/libqrtr.so                              recovery/root/vendor/lib64/libqrtr.so
+vendor:lib64/libGPTEE_vendor.so                       recovery/root/vendor/lib64/libGPTEE_vendor.so
+vendor:lib64/libesesbprovision.so                    recovery/root/vendor/lib64/libesesbprovision.so
+vendor:lib64/libhardware_legacy.so                   recovery/root/vendor/lib64/libhardware_legacy.so
+vendor:lib64/libvmmem.so                             recovery/root/vendor/lib64/libvmmem.so
+vendor:lib64/android.system.suspend-V1-ndk.so        recovery/root/vendor/lib64/android.system.suspend-V1-ndk.so
+vendor:lib64/vendor.oplus.hardware.commondcs-V1-ndk.so recovery/root/vendor/lib64/vendor.oplus.hardware.commondcs-V1-ndk.so
+vendor:lib64/libqmi_csi.so                           recovery/root/vendor/lib64/libqmi_csi.so
+vendor:lib64/android.hardware.security.secureclock-V1-ndk.so recovery/root/vendor/lib64/android.hardware.security.secureclock-V1-ndk.so
+vendor:lib64/vendor.qti.hardware.minkipcbinder-V1-ndk.so recovery/root/vendor/lib64/vendor.qti.hardware.minkipcbinder-V1-ndk.so
+vendor:lib64/android.hardware.security.rkp-V3-ndk.so recovery/root/vendor/lib64/android.hardware.security.rkp-V3-ndk.so
+vendor:lib64/android.hardware.secure_element-V1-ndk.so recovery/root/vendor/lib64/android.hardware.secure_element-V1-ndk.so
+vendor:lib64/libaconfig_storage_read_api_cc.so       recovery/root/vendor/lib64/libaconfig_storage_read_api_cc.so
+vendor:lib64/android.hardware.security.keymint-V4-ndk.so recovery/root/vendor/lib64/android.hardware.security.keymint-V4-ndk.so
+vendor:lib64/libkeymaster_messages.so                recovery/root/vendor/lib64/libkeymaster_messages.so
+vendor:lib64/libutils.so                             recovery/root/vendor/lib64/libutils.so
+vendor:lib64/android.hardware.secure_element@1.0.so  recovery/root/vendor/lib64/android.hardware.secure_element@1.0.so
+vendor:lib64/libqmiservices.so                       recovery/root/vendor/lib64/libqmiservices.so
+vendor:lib64/libminkipcbinder_vendor.so              recovery/root/vendor/lib64/libminkipcbinder_vendor.so
+vendor:lib64/libjsoncpp.so                           recovery/root/vendor/lib64/libjsoncpp.so
+vendor:lib64/libbase.so                              recovery/root/vendor/lib64/libbase.so
+vendor:lib64/libminksocket_vendor.so                 recovery/root/vendor/lib64/libminksocket_vendor.so
+vendor:lib64/libcutils.so                            recovery/root/vendor/lib64/libcutils.so
+vendor:lib64/libhidlbase.so                          recovery/root/vendor/lib64/libhidlbase.so
+vendor:lib64/libbinder.so                            recovery/root/vendor/lib64/libbinder.so
+vendor:lib64/libc++.so                               recovery/root/vendor/lib64/libc++.so
+
+# libEseUtils lives in /vendor/lib64/hw in the stock image but is DT_NEEDED by
+# libesesbprovision.so (TMS StrongBox provisioning), so it has to be visible in
+# the plain lib dir of the ramdisk as well.
+vendor:lib64/hw/libEseUtils.so                        recovery/root/vendor/lib64/libEseUtils.so
+vendor:lib64/hw/libEseUtils.so                        recovery/root/vendor/lib64/hw/libEseUtils.so
+# The TMS weaver/keymint services register an extra OPlus interface next to the
+# AOSP one (IWeaverExt / oplus keymint). servicemanager refuses an interface that
+# is not declared in the recovery VINTF manifest, which is a fatal CHECK inside
+# those services.
+odm:etc/vintf/manifest/manifest_oplus_weaver_aidl.xml recovery/root/system/etc/vintf/manifest/manifest_oplus_weaver_aidl.xml
+odm:etc/vintf/manifest/manifest_oplus_keymint_aidl.xml recovery/root/system/etc/vintf/manifest/manifest_oplus_keymint_aidl.xml
+
+# ---- TMS eSE HAL / OMAPI ---------------------------------------------------
+# The TMS StrongBox HAL reaches the eSE through OMAPI. The service side of that
+# stack is the TMS secure element HAL below plus TWRP's own se_omapi
+# (external/se_omapi, packaged in device.mk, so it is not a blob). The AIDL
+# interface libraries both of them link are already listed above.
+odm:bin/hw/android.hardware.secure_element-service-tms recovery/root/vendor/bin/hw/android.hardware.secure_element-service-tms
+odm:lib64/libtms_seimpl_tee.so                       recovery/root/vendor/lib64/libtms_seimpl_tee.so
+odm:lib64/vendor.tms.tmsese_aidl-V1-ndk.so           recovery/root/vendor/lib64/vendor.tms.tmsese_aidl-V1-ndk.so
+# libGPTEE_vendor.so is only the GP TEE dispatcher: it dlopens the platform
+# implementation libGPMTEEC_vendor.so at runtime. Without it the eSE HAL logs
+# "TEEC_InitializeContext failed, result = 0xFFFF0006" and OMAPI keeps reporting
+# isSecureElementPresent: 0, which leaves Weaver (and so /data decryption)
+# without its secure element.
+vendor:lib64/libGPMTEEC_vendor.so                    recovery/root/vendor/lib64/libGPMTEEC_vendor.so
+# TMS config (searched in /vendor/etc and /odm/etc by libtms_seimpl_tee).
+odm:etc/libese-tms.conf                              recovery/root/vendor/etc/libese-tms.conf
+# qseecomd's GP secure file service path config: without it the GP TAs have no
+# /data/vendor/tzstorage and /mnt/vendor/persist/data roots to work with.
+vendor:etc/gpfspath_oem_config.xml                   recovery/root/vendor/etc/gpfspath_oem_config.xml
+# VINTF declarations: eSE1/eSE2 of the TMS HAL. android.se.omapi is NOT taken
+# from the firmware: TWRP builds its own se_omapi (external/se_omapi), whose
+# se_omapi.xml declares android.se.omapi.ISecureElementService/default. Copying
+# the firmware's secure_element_omapi_service.xml as well makes libvintf reject
+# the whole recovery manifest with a "Conflicting FqInstance" error, and every
+# HAL registration then dies with "Check failed: status == STATUS_OK".
+odm:etc/vintf/manifest/manifest_nfc_thn31_ese.xml    recovery/root/system/etc/vintf/manifest/manifest_nfc_thn31_ese.xml
+
+# ---- TMS NFC HAL (brings the eSE up) ----------------------------------------
+# The eSE sits inside the THN31 NFC chip: the NCI stack powers the chip and
+# downloads the COS, and only then the TMS SE TA (tmsesesvc) accepts a session.
+# Stock shows the same "TEEC_OpenSession failed: 11" on the first attempts of the
+# eSE HAL and only succeeds after the NFC HAL has started.
+odm:bin/hw/android.hardware.nfc-service-tms          recovery/root/vendor/bin/hw/android.hardware.nfc-service-tms
+odm:lib64/nfc_nci.thn31nfc.tms.so                    recovery/root/vendor/lib64/nfc_nci.thn31nfc.tms.so
+odm:lib64/android.hardware.nfc-V1-ndk.so             recovery/root/vendor/lib64/android.hardware.nfc-V1-ndk.so
+odm:lib64/vendor.tms.tmsnfc_aidl-V1-ndk.so           recovery/root/vendor/lib64/vendor.tms.tmsnfc_aidl-V1-ndk.so
+odm:lib64/tms-utils.so                               recovery/root/vendor/lib64/tms-utils.so
+odm:lib64/tms-cos-dl-common.so                       recovery/root/vendor/lib64/tms-cos-dl-common.so
+odm:lib64/tms-cos-dl-ree.so                          recovery/root/vendor/lib64/tms-cos-dl-ree.so
+odm:lib64/tms-cos-dl-tee.so                          recovery/root/vendor/lib64/tms-cos-dl-tee.so
+odm:lib64/libtms_log_record.so                       recovery/root/vendor/lib64/libtms_log_record.so
+# Transitive dependencies of the NCI stack (readelf walk over the binaries
+# above); without them the linker refuses to load the NFC HAL at all.
+odm:lib64/7816-3-T1.so                               recovery/root/vendor/lib64/7816-3-T1.so
+odm:lib64/android.hardware.nfc@1.0.so                recovery/root/vendor/lib64/android.hardware.nfc@1.0.so
+vendor:lib64/liblzma.so                              recovery/root/vendor/lib64/liblzma.so
+vendor:lib64/libz.so                                 recovery/root/vendor/lib64/libz.so
+vendor:lib64/libunwindstack.so                       recovery/root/vendor/lib64/libunwindstack.so
+vendor:lib64/libutilscallstack.so                    recovery/root/vendor/lib64/libutilscallstack.so
+# The NCI stack reads its configuration from /odm/etc, so these keep the stock
+# location instead of being moved under /vendor.
+odm:etc/libnfc-nci.conf                              recovery/root/odm/etc/libnfc-nci.conf
+odm:etc/nfc/                                         recovery/root/odm/etc/nfc/
+odm:etc/vintf/manifest/manifest_nfc_thn31.xml        recovery/root/system/etc/vintf/manifest/manifest_nfc_thn31.xml
+
+# ---- OPlus eID (eSE power) and OPlus NFC AIDL service -----------------------
+# Stock runs both next to the TMS HAL: the NFC AIDL service drives /dev/tms_nfc
+# directly, and the eID service owns the eSE power state through the QTI eSE
+# power manager (IEsePowerManager) before it opens its own GP TEE session. With
+# neither of them present the eSE stays unpowered and the TMS SE TA refuses
+# every session (IGPAppClient_openSession ret=11).
+odm:bin/hw/vendor.oplus.hardware.nfc_aidl-service    recovery/root/vendor/bin/hw/vendor.oplus.hardware.nfc_aidl-service
+odm:lib64/vendor.oplus.hardware.nfc_aidl-V3-ndk.so   recovery/root/vendor/lib64/vendor.oplus.hardware.nfc_aidl-V3-ndk.so
+odm:etc/vintf/manifest/manifest_oplus_nfc_aidl.xml   recovery/root/system/etc/vintf/manifest/manifest_oplus_nfc_aidl.xml
+odm:bin/hw/vendor.oplus.hardware.eid@1.0-service     recovery/root/vendor/bin/hw/vendor.oplus.hardware.eid@1.0-service
+odm:lib64/vendor.oplus.hardware.eid-V1-ndk.so        recovery/root/vendor/lib64/vendor.oplus.hardware.eid-V1-ndk.so
+odm:lib64/vendor.oplus.hardware.nfc.esepower@1.0.so  recovery/root/vendor/lib64/vendor.oplus.hardware.nfc.esepower@1.0.so
+vendor:lib64/vendor.qti.esepowermanager@1.0.so       recovery/root/vendor/lib64/vendor.qti.esepowermanager@1.0.so
+odm:etc/vintf/manifest/manifest_oplus_eid.xml        recovery/root/system/etc/vintf/manifest/manifest_oplus_eid.xml

@@ -59,6 +59,15 @@ echo "==> 同步设备树到 $TWRP_SRC/device/realme/$DEVICE"
 mkdir -p "$TWRP_SRC/device/realme"
 rsync -a --delete "$REPO_DIR/device/realme/$DEVICE/" "$TWRP_SRC/device/realme/$DEVICE/"
 
+# Soong discovers source files with git ls-files, so the synced device tree
+# has to be a git repository for the Android.bp in it (cc_binary client for
+# the wifi HAL) to be picked up. Commit whatever changed; this is idempotent.
+if ! git -C "$TWRP_SRC/device/realme/$DEVICE" rev-parse --git-dir >/dev/null 2>&1; then
+    git -C "$TWRP_SRC/device/realme/$DEVICE" init --quiet
+fi
+git -C "$TWRP_SRC/device/realme/$DEVICE" add -A
+git -C "$TWRP_SRC/device/realme/$DEVICE" commit --quiet -m "sync from $(basename "$REPO_DIR")" 2>/dev/null || true
+
 if [ "$APPLY_PATCHES" = 1 ]; then
     echo "==> 应用源码补丁"
     TWRP_SRC="$TWRP_SRC" "$REPO_DIR/scripts/apply-patches.sh"
@@ -69,6 +78,13 @@ set +u
 source build/envsetup.sh >/dev/null
 lunch "twrp_${DEVICE}-bp2a-eng"
 set -u
+
+# Drop cached ramdisk/recovery outputs so changes under recovery/root always
+# get repacked (make does not reliably notice files replaced inside the
+# prebuilt ramdisk staging tree).
+rm -f "$TWRP_SRC/out/target/product/$DEVICE/ramdisk-recovery.cpio" \
+      "$TWRP_SRC/out/target/product/$DEVICE/ramdisk-recovery.img" \
+      "$TWRP_SRC/out/target/product/$DEVICE/recovery.img"
 
 echo "==> make recoveryimage -j$JOBS"
 make recoveryimage -j"$JOBS"

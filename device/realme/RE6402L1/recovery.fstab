@@ -54,6 +54,14 @@ my_manifest         /my_manifest      erofs   ro            wait,slotselect,logi
 /dev/block/bootdevice/by-name/misc     /misc     emmc  defaults                defaults
 /dev/block/bootdevice/by-name/persist  /persist  ext4  noatime,nosuid,nodev    wait
 
+# Boot-chain image partitions. A/B devices only have *_a/*_b links, so
+# slotselect makes TWRP resolve the active slot and add an unsuffixed link.
+# TWRP backs up /boot and /init_boot and flashes images to /boot, /init_boot
+# and /recovery; /recovery also needs the "backup" flag to be backed up.
+/dev/block/bootdevice/by-name/boot      /boot      emmc  defaults  defaults,slotselect
+/dev/block/bootdevice/by-name/init_boot /init_boot emmc  defaults  defaults,slotselect
+/dev/block/bootdevice/by-name/recovery  /recovery  emmc  defaults  defaults,slotselect,backup
+
 # Firmware carriers (modem / bluetooth / dsp images from the same OTA).
 /dev/block/bootdevice/by-name/modem        /vendor/firmware_mnt  vfat  ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337,context=u:object_r:firmware_file:s0  wait,slotselect
 /dev/block/bootdevice/by-name/bluetooth    /vendor/bt_firmware   vfat  ro,shortname=lower,uid=1002,gid=3002,dmask=227,fmask=337,context=u:object_r:bt_firmware_file:s0  wait,slotselect

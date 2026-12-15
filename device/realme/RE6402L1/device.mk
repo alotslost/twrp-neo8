@@ -34,6 +34,9 @@ PRODUCT_PACKAGES += \
     fsck.f2fs \
     ip
 
+PRODUCT_PACKAGES += \
+    wifi_sta_start.recovery
+
 PRODUCT_PROPERTY_OVERRIDES += \
     persist.sys.fuse.passthrough.enable=true
 

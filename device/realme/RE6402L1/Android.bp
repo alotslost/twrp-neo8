@@ -1,0 +1,13 @@
+// Minimal IWifi client for the recovery ramdisk; see wifi_sta_start.cpp.
+cc_binary {
+    name: "wifi_sta_start",
+    recovery_available: true,
+    srcs: ["wifi_sta_start.cpp"],
+    shared_libs: [
+        "libbase",
+        "libbinder",
+        "libcutils",
+        "liblog",
+        "libutils",
+    ],
+}

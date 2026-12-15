@@ -21,11 +21,74 @@ index ed41391..80d2265 100644
      capabilities SYSLOG AUDIT_CONTROL SETGID SETUID
 -    seclabel u:r:logd:s0
 +    seclabel u:r:recovery:s0
+diff --git a/kernel_module_loader.cpp b/kernel_module_loader.cpp
+index 5bd7672..f19072b 100644
+--- a/kernel_module_loader.cpp
++++ b/kernel_module_loader.cpp
+@@ -6,6 +6,7 @@
+ #include <algorithm>
+ #include <filesystem>
+ #include <format>
++#include <fstream>
+ #include <string>
+ #include <unordered_set>
+ #include <vector>
+@@ -278,5 +279,42 @@ bool KernelModuleLoader::CopyModulesToTmpfs(const std::string& module_dir) {
+     }
+     fs::permissions(dest, fs::perms::owner_all, ec);
+   }
++
++  // Some vendors ship modules.dep/modules.softdep with absolute paths
++  // ("/vendor/lib/modules/x.ko"). libmodprobe joins every entry with the module
++  // directory it was given, so an absolute entry can never resolve and its
++  // module is skipped without any error. For entries that exist in this
++  // directory, keep only the file name; entries from another partition are
++  // dropped, because the pass that handles that partition already loaded them.
++  for (const std::string list : {"modules.dep", "modules.softdep"}) {
++    const auto path = fs::path(ramdisk_dir) / list;
++    std::ifstream in(path);
++    if (!in) continue;
++    std::string rewritten;
++    for (std::string line; std::getline(in, line);) {
++      std::string out;
++      for (std::string token : android::base::Split(line, " ")) {
++        if (token.empty()) continue;
++        const bool is_dependency = token.back() == ':';
++        if (is_dependency) token.pop_back();
++        if (token.size() > 3 && token.front() == '/' &&
++            token.compare(token.size() - 3, 3, ".ko") == 0) {
++          const std::string name = fs::path(token).filename().string();
++          if (!fs::exists(fs::path(ramdisk_dir) / name)) continue;
++          token = name;
++        }
++        if (!out.empty()) out += ' ';
++        out += token;
++        if (is_dependency) out += ':';
++      }
++      if (!out.empty()) {
++        rewritten += out;
++        rewritten += '\n';
++      }
++    }
++    in.close();
++    std::ofstream out_file(path, std::ios::trunc);
++    out_file << rewritten;
++  }
+   return true;
+ }
 diff --git a/partitionmanager.cpp b/partitionmanager.cpp
-index e6e8797..27f8b99 100755
+index e6e8797..0f54590 100755
 --- a/partitionmanager.cpp
 +++ b/partitionmanager.cpp
-@@ -442,9 +442,11 @@ int TWPartitionManager::ProcessFstab(std::string fstab_filename, const bool disp
+@@ -50,6 +50,7 @@
+ 
+ #include <fs_mgr.h>
+ #include <fs_mgr_dm_linear.h>
++#include <mutex>
+ #include <android-base/properties.h>
+ #include <android-base/strings.h>
+ #include <android-base/unique_fd.h>
+@@ -442,9 +443,11 @@ int TWPartitionManager::ProcessFstab(std::string fstab_filename, const bool disp
    // Without the super device the logical partitions cannot be mapped, so every
    // super entry would fail its DM probe in PrepareSuperVolume.
    const std::string super_partition = GetSuperPartition();
@@ -40,7 +103,28 @@ index e6e8797..27f8b99 100755
      LOGINFO("Super partition not found at %s\n", super_partition.c_str());
    }
  
-@@ -3448,7 +3450,14 @@ bool TWPartitionManager::PrepareSuperVolume(TWPartition* twrpPart) {
+@@ -3426,6 +3429,20 @@ bool TWPartitionManager::PrepareSuperVolume(TWPartition* twrpPart) {
+   super_partition_list_.push_back(bare_partition_name);
+   LOGINFO("Trying to prepare %s from super partition\n", bare_partition_name.c_str());
+ 
++  // fs_mgr_update_logical_partition() only resolves device-mapper names, so
++  // the nodes have to exist first. The startup path does not create them (it
++  // would delay the UI), they are created once here, when the first logical
++  // partition is processed. Without this every logical partition is dropped
++  // from the table: /vendor_dlkm cannot be mounted (so no wlan modules) and
++  // system/vendor cannot be backed up or flashed.
++  static std::once_flag super_devices_created;
++  std::call_once(super_devices_created, [] {
++    const std::string super_device = GetSuperPartition();
++    LOGINFO("Creating the logical partitions of %s\n", super_device.c_str());
++    if (!android::fs_mgr::CreateLogicalPartitions(super_device))
++      LOGERR("Unable to create the logical partitions of %s\n", super_device.c_str());
++  });
++
+   std::string blk_device_partition;
+ #ifdef AB_OTA_UPDATER
+   blk_device_partition = bare_partition_name + PartitionManager.GetActiveSlotSuffix();
+@@ -3448,7 +3465,14 @@ bool TWPartitionManager::PrepareSuperVolume(TWPartition* twrpPart) {
      return false;
    }
  
@@ -56,7 +140,7 @@ index e6e8797..27f8b99 100755
      usleep(100);
    }
  
-@@ -3492,18 +3501,11 @@ bool TWPartitionManager::PrepareAllSuperVolumes() {
+@@ -3492,18 +3516,11 @@ bool TWPartitionManager::PrepareAllSuperVolumes() {
  }
  
  std::string TWPartitionManager::GetSuperPartition() {

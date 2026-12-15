@@ -1,15 +1,3 @@
 out/
 .DS_Store
 ._*
-
-# Proprietary blobs, created by scripts/extract-blobs.sh from the retail
-# firmware (blobs/proprietary-files.txt) - they are not redistributed here.
-/device/realme/RE6402L1/recovery/root/vendor/bin/
-/device/realme/RE6402L1/recovery/root/vendor/lib64/
-/device/realme/RE6402L1/recovery/root/vendor/firmware/
-/device/realme/RE6402L1/recovery/root/vendor/etc/wifi/*
-/device/realme/RE6402L1/recovery/root/odm/
-/device/realme/RE6402L1/recovery/root/system/etc/vintf/manifest/android.hardware.security.*.xml
-/device/realme/RE6402L1/recovery/root/system/lib64/libolc_vnd.so
-/device/realme/RE6402L1/recovery/root/system/lib64/libtensorflowlite_oplus.so
-/device/realme/RE6402L1/recovery/root/system/lib64/vendor.oplus.hardware.*.so

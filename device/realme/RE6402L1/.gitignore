@@ -1,0 +1,12 @@
+# Proprietary files extracted from the stock firmware (blobs/proprietary-files.txt).
+# They are created locally by scripts/extract-blobs.sh and never committed.
+# Keep this file next to the device tree so it also applies when the tree is
+# rsynced into the TWRP source tree for building.
+/recovery/root/odm/
+/recovery/root/vendor/bin/
+/recovery/root/vendor/lib64/
+/recovery/root/vendor/firmware/
+/recovery/root/vendor/etc/
+/recovery/root/system/bin/wpa_cli
+/recovery/root/system/etc/vintf/manifest/
+/recovery/root/system/lib64/

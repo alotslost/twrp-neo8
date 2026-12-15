@@ -242,7 +242,21 @@ TW_INCLUDE_CRYPTO := true
 TW_INCLUDE_CRYPTO_FBE := true
 TW_INCLUDE_FBE_METADATA_DECRYPT := true
 TW_USE_FSCRYPT_POLICY := 2
-TW_INCLUDE_OMAPI := false
+# The QTI keymint TA must have its Mink file service, the gatekeeper and the
+# TMS weaver/strongbox instances up before the first key operation, so TWRP
+# must not run its automatic decryption attempt at boot; the user triggers it
+# from the UI once crypto.ready is set by persist-mount.sh.
+BOARD_USES_QCOM_FBE_DECRYPTION := true
+TW_NO_AUTO_DECRYPT := true
+# The TMS StrongBox HAL reaches the eSE through OMAPI
+# (android.se.omapi.ISecureElementService) and logs
+# "OmapiTransport: Failed to start omapiSeService null" when the service is
+# missing. TW_INCLUDE_OMAPI links the two AIDL interface libraries into the
+# recovery binary; the service itself is TWRP's own se_omapi (external/se_omapi,
+# packaged in device.mk) backed by the TMS eSE HAL of this firmware.
+TW_INCLUDE_OMAPI := true
+# eSE applet AID (ASCII "com.nxp.security") of the OPlus/TMS secure element.
+TW_OMAPI_UUID := 636F6D2E6E78702E7365637572697479
 
 # onekeymint builds its HAL environment from three properties and refuses to
 # start when one of them is empty ("failed to match patchlevel regex"). The
@@ -274,8 +288,10 @@ TW_NO_SCREEN_TIMEOUT := true
 
 # Modules that TWRP must probe itself (display + FocalTech FT3683G touch +
 # QCA wcn7750 WiFi). They exist in vendor_dlkm (mounted by TWRP) and in the
-# vendor_boot ramdisk. Order matters: the cnss helpers before the wlan driver.
-TW_LOAD_VENDOR_MODULES := "msm_drm.ko msm_ext_display.ko drm_display_helper.ko panel_event_notifier.ko st_fts.ko oplus_bsp_tp_common.ko oplus_bsp_tp_custom.ko oplus_bsp_tp_notify.ko oplus_bsp_tp_focal_common.ko oplus_bsp_tp_ft3683g.ko oplus_ft3683g.ko cnss_utils.ko cnss_prealloc.ko cnss_plat_ipc_qmi_svc.ko cnss_nl.ko cnss2.ko qca_cld3_wcn7750.ko"
+# vendor_boot ramdisk. The wlan driver of this device is icnss2 +
+# qca_cld3_wcn7750 (cnss2 is for the older WCN6xxx parts and probes with
+# -ENODEV here); libmodprobe loads the rest of the chain from modules.dep.
+TW_LOAD_VENDOR_MODULES := "msm_drm.ko msm_ext_display.ko drm_display_helper.ko panel_event_notifier.ko st_fts.ko oplus_bsp_tp_common.ko oplus_bsp_tp_custom.ko oplus_bsp_tp_notify.ko oplus_bsp_tp_focal_common.ko oplus_bsp_tp_ft3683g.ko oplus_ft3683g.ko cfg80211.ko cnss_utils.ko cnss_prealloc.ko cnss_plat_ipc_qmi_svc.ko cnss_nl.ko icnss2.ko qca_cld3_wcn7750.ko"
 TW_LOAD_VENDOR_BOOT_MODULES := true
 
 # WiFi: TWRP's WiFi page (gui2/backend/twrp_wifi_backend.cpp) drives

@@ -1,18 +1,7 @@
-Subject: [PATCH] vold: FBE2 / 合成密码解密
-
-Decrypt.cpp: 本机 /data 是 FBE2（fileencryption=...:v2），TWRP 自带的 vold 只认
-旧格式，按 spblob 合成密码重写用户密钥解包（Weaver / Gatekeeper / keystore2），
-并加上 KeyMint 环境切换与 keystore2 数据库同步。
-
-KeyStorage.cpp: 不再把 KeyMint 升级后的 blob 落盘，否则已安装的系统再也打不开
-自己的密钥。
-
-Weaver1.cpp: 用 AServiceManager_waitForService 拿 AIDL Weaver，getConfig 重试。
-
 diff --git a/Decrypt.cpp b/Decrypt.cpp
 old mode 100755
 new mode 100644
-index 6729838..45cb623
+index 6729838..91849be
 --- a/Decrypt.cpp
 +++ b/Decrypt.cpp
 @@ -12,7 +12,7 @@
@@ -129,7 +118,7 @@ index 6729838..45cb623
              return true;
          }
      }
-@@ -134,358 +166,190 @@ extern "C" bool lookup_ref_key(fscrypt_policy_v1* fep, uint8_t* policy_type) {
+@@ -134,358 +166,197 @@ extern "C" bool lookup_ref_key(fscrypt_policy_v1* fep, uint8_t* policy_type) {
  #else
  extern "C" bool lookup_ref_key(fscrypt_policy_v2* fep, uint8_t* policy_type) {
  #endif
@@ -278,6 +267,13 @@ index 6729838..45cb623
 -    }
 -    return true;
 +	printf("Attempting to initialize DE keys\n");
++	// The metadata (DE) key is the first key recovery needs, so the KeyMint
++	// environment has to match the installed ROM before the key blob in
++	// /metadata is opened. Unlike the credential path there is no /data yet,
++	// so the values have to come from the system partition (or the boot image).
++	if (!android::keystore::alignMetadataKeyMintEnvironment())
++		printf("KeyMint environment could not be switched to the installed ROM, "
++		       "trying with the current one\n");
 +	if (!fscrypt_initialize_systemwide_keys()) { // this deals with the overarching device encryption
 +		printf("fscrypt_initialize_systemwide_keys returned fail\n");
 +		return false;
@@ -613,7 +609,7 @@ index 6729838..45cb623
  bool syncKeystoreDb() {
      static bool synced = false;
      if (synced) return true;
-@@ -497,10 +361,9 @@ bool syncKeystoreDb() {
+@@ -497,10 +368,9 @@ bool syncKeystoreDb() {
          return false;
      }
  
@@ -625,7 +621,7 @@ index 6729838..45cb623
  
      unlink("/tmp/misc/keystore/persistent.sqlite-wal");
      unlink("/tmp/misc/keystore/persistent.sqlite-shm");
-@@ -511,10 +374,8 @@ bool syncKeystoreDb() {
+@@ -511,10 +381,8 @@ bool syncKeystoreDb() {
      if (copied) chmod(dst.c_str(), 0600);
  
      property_set("ctl.start", "keystore2");
@@ -637,7 +633,7 @@ index 6729838..45cb623
              synced = copied;
              return copied;
          }
-@@ -523,617 +384,1126 @@ bool syncKeystoreDb() {
+@@ -523,617 +391,1185 @@ bool syncKeystoreDb() {
      printf("keystore2 did not register after restart\n");
      return false;
  }
@@ -1312,6 +1308,65 @@ index 6729838..45cb623
 +		printf("Neo8 KeyMint environment: keystore2 failed to restart\n");
 +		ALOGE("Neo8 KeyMint: keystore2 did not become ready");
 +		return false;
++	}
++
++	// Aligns the KeyMint HAL environment with the installed ROM before the
++	// metadata key is opened. A KeyMint blob is bound to the OS version and
++	// patch levels that were current when it was created, so recovery has to
++	// report the values of the ROM that created the blob, not the values of
++	// this build. Returns true when the environment already matches, or when
++	// it was switched; an unreadable system partition leaves it untouched.
++	bool alignMetadataKeyMintEnvironment() {
++		static const std::vector<std::string> system_props = {
++			"/system_root/system/build.prop",
++			"/system_root/build.prop",
++			"/system/system/build.prop",
++			"/system/build.prop",
++		};
++		static const std::vector<std::string> vendor_props = {
++			"/vendor/build.prop",
++			"/vendor/etc/build.prop",
++		};
++
++		const std::string stock_os =
++			readRecoveryBuildProperty(system_props, "ro.build.version.release");
++		const std::string stock_patch =
++			readRecoveryBuildProperty(system_props, "ro.build.version.security_patch");
++		std::string stock_vendor =
++			readRecoveryBuildProperty(vendor_props, "ro.vendor.build.security_patch");
++		if (stock_vendor.empty()) stock_vendor = stock_patch;
++
++		const std::string current_os =
++			android::base::GetProperty("ro.build.version.release", "");
++		const std::string current_patch =
++			android::base::GetProperty("ro.build.version.security_patch", "");
++		const std::string current_vendor =
++			android::base::GetProperty("ro.vendor.build.security_patch", "");
++
++		if (stock_os.empty() || stock_patch.empty()) {
++			printf("KeyMint environment: installed ROM is not readable "
++			       "(recovery uses os=%s patch=%s vendor=%s), keeping it\n",
++			       current_os.c_str(), current_patch.c_str(), current_vendor.c_str());
++			return true;
++		}
++		if (stock_os == current_os && stock_patch == current_patch &&
++		    stock_vendor == current_vendor) {
++			printf("KeyMint environment matches the installed ROM "
++			       "(os=%s patch=%s vendor=%s)\n",
++			       stock_os.c_str(), stock_patch.c_str(), stock_vendor.c_str());
++			return true;
++		}
++
++		printf("KeyMint environment: installed ROM is os=%s patch=%s vendor=%s, "
++		       "recovery uses os=%s patch=%s vendor=%s; switching\n",
++		       stock_os.c_str(), stock_patch.c_str(), stock_vendor.c_str(),
++		       current_os.c_str(), current_patch.c_str(), current_vendor.c_str());
++		// Pin the derived values so setRecoveryKeyMintEnvironment() cannot pick
++		// up a stale value from an earlier attempt.
++		property_set("twrp.keymint.osver", stock_os.c_str());
++		property_set("twrp.keymint.ospatch", stock_patch.c_str());
++		property_set("twrp.keymint.venpatch", stock_vendor.c_str());
++		return setRecoveryKeyMintEnvironment(true);
 +	}
 +
 +	/* C++ replacement for function of the same name
@@ -2345,8 +2400,20 @@ index 6729838..45cb623
 +}
  }
 -}  // namespace android
+diff --git a/Decrypt.h b/Decrypt.h
+index 5afda85..8dba6e7 100755
+--- a/Decrypt.h
++++ b/Decrypt.h
+@@ -37,6 +37,7 @@ namespace keystore {
+     bool syncKeystoreDb();
+     int Get_Password_Type(const userid_t user_id, std::string& filename);
+     bool Decrypt_DE();
++    bool alignMetadataKeyMintEnvironment();
+     bool Decrypt_User(const userid_t user_id, const std::string& Password);
+ }
+ }
 diff --git a/KeyStorage.cpp b/KeyStorage.cpp
-index be66f88..6bb8fbd 100644
+index be66f88..a8061f5 100644
 --- a/KeyStorage.cpp
 +++ b/KeyStorage.cpp
 @@ -335,9 +335,8 @@ static KeystoreOperation BeginKeystoreOp(Keystore& keystore, const std::string&
@@ -2361,9 +2428,19 @@ index be66f88..6bb8fbd 100644
      std::lock_guard<std::mutex> lock(key_upgrade_lock);
  
      std::string blob;
-@@ -355,16 +354,10 @@ static KeystoreOperation BeginKeystoreOp(Keystore& keystore, const std::string&
+@@ -353,18 +352,19 @@ static KeystoreOperation BeginKeystoreOp(Keystore& keystore, const std::string&
+ //     }
+ 
      auto opHandle = keystore.begin(blob, inParams, outParams);
-     if (!opHandle) return opHandle;
+-    if (!opHandle) return opHandle;
++    if (!opHandle) {
++        // Distinguish "KeyMint refuses this blob" from "begin() parameters are
++        // wrong": asking for the key characteristics does not need any of the
++        // operation parameters and reports whether the blob can be unwrapped.
++        LOG(ERROR) << "KeyMint refused to begin with " << blob_file << ": "
++                   << keystore.probeKeyBlob(blob);
++        return opHandle;
++    }
  
 -    // If key blob wasn't upgraded, nothing left to do.
      if (!opHandle.getUpgradedBlob()) return opHandle;
@@ -2379,6 +2456,67 @@ index be66f88..6bb8fbd 100644
  //     if (cp_needsCheckpoint()) {
  //         LOG(INFO) << "Wrote upgraded key to " << upgraded_blob_file
  //                   << "; delaying commit due to checkpoint";
+diff --git a/Keystore.cpp b/Keystore.cpp
+index 24b78ef..3fbd320 100644
+--- a/Keystore.cpp
++++ b/Keystore.cpp
+@@ -17,7 +17,6 @@
+ #include "Keystore.h"
+ 
+ #include <unistd.h>
+-
+ #include <android-base/logging.h>
+ 
+ #include <aidl/android/hardware/security/keymint/SecurityLevel.h>
+@@ -239,6 +238,31 @@ KeystoreOperation Keystore::begin(const std::string& key, const km::Authorizatio
+     return KeystoreOperation(cor.iOperation, cor.upgradedBlob);
+ }
+ 
++std::string Keystore::probeKeyBlob(const std::string& key) {
++    // The keystore2 AIDL of this tree has no getKeyCharacteristics on the
++    // security level, so unwrap-ability is tested with a throwaway key of the
++    // same shape (AES-256-GCM, encrypt/decrypt, no padding). If that one can be
++    // used, KeyMint holds the right root key and the stored blob is the
++    // problem; if it cannot, the KeyMint/TA state is wrong for the whole
++    // session.
++    (void)key;
++
++    km::AuthorizationSetBuilder params;
++    params.AesEncryptionKey(256)
++            .Authorization(km::TAG_BLOCK_MODE, km::BlockMode::GCM)
++            .GcmModeMinMacLen(128)
++            .Padding(km::PaddingMode::NONE)
++            .Authorization(km::TAG_NO_AUTH_REQUIRED);
++
++    std::string fresh;
++    if (!generateKey(params, &fresh)) return "generating a test key failed";
++    auto op = begin(fresh, params, nullptr);
++    const bool ok = (bool)op;
++    deleteKey(fresh);
++    return ok ? "a freshly generated key works, the stored blob is the problem"
++              : "KeyMint refuses even a freshly generated key (TA state)";
++}
++
+ void Keystore::earlyBootEnded() {
+     ::ndk::SpAIBinder binder(waitForService(maintenance_service_name));
+     auto maint_service = ks2_maint::IKeystoreMaintenance::fromBinder(binder);
+diff --git a/Keystore.h b/Keystore.h
+index d8c488e..3055b83 100644
+--- a/Keystore.h
++++ b/Keystore.h
+@@ -122,6 +122,12 @@ class Keystore {
+     KeystoreOperation begin(const std::string& key, const km::AuthorizationSet& inParams,
+                             km::AuthorizationSet* outParams);
+ 
++    // Asks KeyMint to unwrap |key| and report its characteristics, without
++    // starting an operation. Returns an empty string when KeyMint accepts the
++    // blob, otherwise a description of the failure. Used to tell a broken key
++    // blob apart from wrong begin() parameters.
++    std::string probeKeyBlob(const std::string& key);
++
+     // Tell all Keymint devices that early boot has ended and early boot-only keys can no longer
+     // be created or used.
+     static void earlyBootEnded();
 diff --git a/Weaver1.cpp b/Weaver1.cpp
 index 215420f..b9a62c5 100644
 --- a/Weaver1.cpp

@@ -28,11 +28,14 @@ on init
     # The touch HAL loads its firmware through the sysfs fallback.
     write /proc/sys/kernel/firmware_config/force_sysfs_fallback 1
 
-    # qseecomd and the KeyMint HAL share /dev/smcinvoke and the qcom dma-heaps.
-    # The nodes are created root:root 0600 before ueventd can apply its rules,
-    # which locks the HAL (uid system) out of the TA.
+    # qseecomd and the KeyMint HAL share /dev/smcinvoke, /dev/qseecom and the
+    # qcom dma-heaps. The nodes are created root:root 0600 before ueventd can
+    # apply its rules, which locks the HAL (uid system) out of the TA. The
+    # owner/mode are the ones of vendor/etc/ueventd.rc.
     chown system drmrpc /dev/smcinvoke
     chmod 0660 /dev/smcinvoke
+    chown system drmrpc /dev/qseecom
+    chmod 0660 /dev/qseecom
     chown system system /dev/dma_heap/qcom,display
     chown system system /dev/dma_heap/qcom,qseecom
     chown system system /dev/dma_heap/qcom,qseecom-ta
@@ -48,10 +51,15 @@ on init
 
     mkdir /vendor/firmware_mnt 0771 system system
     mkdir /tmp/recovery/sockets 0770 root root
+    mkdir /mnt/vendor/persist 0771 root system
 
-    # KeyMint has to answer before TWRP tries to decrypt /data.
-    start vendor.qseecomd
-    start vendor.keymint
+    # persist has to be mounted before KeyMint does anything (the TEE libraries
+    # resolve their storage under /mnt/vendor/persist/data), but init cannot
+    # mount it here because ueventd has not created the by-name link yet. The
+    # script waits for the node, mounts persist and only then starts the
+    # services, which would otherwise answer every key operation with
+    # INVALID_KEY_BLOB.
+    start persist-mount
 
 on property:ro.boot.usbcontroller=*
     setprop sys.usb.controller ${ro.boot.usbcontroller}
@@ -69,6 +77,15 @@ on boot
     write /proc/sys/kernel/panic_on_oops 0
 
     mkdir /data/vendor 0771 system system
+    # GP secure file service roots (vendor/etc/gpfspath_oem_config.xml).
+    mkdir /data/vendor/tzstorage 0770 system system
+    mkdir /data/vendor/secure_element 0777 system system
+    # stock hlosminkdaemon.rc creates this on post-fs-data for qwes.
+    mkdir /data/vendor/qwes 0755 system system
+    # stock init.thn31.nfc.rc
+    mkdir /data/vendor/nfc 0777 system system
+    mkdir /data/vendor/nfc/param 0777 system system
+    mkdir /data/vendor/nfc_socket 0770 system system
     mkdir /data/vendor/touch 0771 system system
     mkdir /data/vendor/touch/test 0771 system system
     mkdir /data/vendor/touch/record 0771 system system
@@ -81,10 +98,10 @@ on boot
     chmod 0660 /dev/hbp_core
     chmod 0660 /dev/hbp0
 
-    # WiFi: the wlan driver pulls its firmware from the modem partition. The
-    # bootloader of this device passes androidboot.slot_suffix (_a/_b), not
-    # androidboot.slot.
-    mount vfat /dev/block/bootdevice/by-name/modem${ro.boot.slot_suffix} /vendor/firmware_mnt ro
+    # WiFi: the wlan driver pulls its firmware from the modem partition, and the
+    # eSE HAL loads its TA from there. persist-mount.sh mounts it (uid/gid 1000,
+    # 0022 masks, plus a /firmware bind) before it starts the security services;
+    # a plain root-owned mount here would hide the TA from the system-owned HAL.
 
     start vendor.touch-aidl-1
 
@@ -92,6 +109,14 @@ on boot
 # Same user/group as the vendor init files (vendor/etc/init/qseecomd.rc and
 # android.hardware.security.onekeymint-service-qti.rc), minus the pieces that
 # only make sense on a booted system.
+# Mounts persist and then starts qseecomd and the KeyMint HAL, in that order.
+service persist-mount /system/bin/sh /system/bin/persist-mount.sh
+    class core
+    user root
+    group root system
+    oneshot
+    seclabel u:r:recovery:s0
+
 service vendor.qseecomd /vendor/bin/qseecomd
     class core
     user root
@@ -103,6 +128,116 @@ service vendor.keymint /vendor/bin/hw/android.hardware.security.onekeymint-servi
     class early_hal
     user system
     group system drmrpc
+    seclabel u:r:recovery:s0
+
+# ---- TEE file service / Weaver / StrongBox / Gatekeeper --------------------
+# The TEE keymint TA keeps its own state (and the wrapped-key table) behind the
+# Mink "opener" socket. Stock provides it with hlosminkdaemon (sockets ssgtzd
+# and hlos_mink_opener, started in the vendor init file from early-boot), and
+# the TA client reaches it through the minkipcbinder HAL. Without that file
+# service the TA answers every begin/generate with INVALID_KEY_BLOB.
+service vendor.minkdaemon /vendor/bin/hlosminkdaemon
+    class core
+    user system
+    # stock hlosminkdaemon.rc: system oem_2912 wakelock + WAKE_ALARM/BLOCK_SUSPEND.
+    # Numeric ids because recovery has no passwd/group database for the OEM aids.
+    group system 2912 3010
+    capabilities WAKE_ALARM BLOCK_SUSPEND
+    socket ssgtzd stream 0660 system system
+    socket hlos_mink_opener stream 0660 system system
+    seclabel u:r:recovery:s0
+
+service minkipcbinder-service /vendor/bin/hw/vendor.qti.hardware.minkipcbinder@1.0-service
+    class hal
+    user system
+    group system
+    # Stock definition (vendor.qti.hardware.minkipcbinder@1.0-service.rc) is a
+    # lazy AIDL service: the process registers IMinkServer through
+    # AidlLazyServiceRegistrar and exits, and init starts it again when a client
+    # asks for the instance. Without the interface line init cannot start it on
+    # demand, so every GP TEE session (eSE, StrongBox) fails with
+    # "IGPAppClient_openSession ret=11".
+    interface aidl vendor.qti.hardware.minkipcbinder.IMinkServer/default
+    disabled
+    oneshot
+    seclabel u:r:recovery:s0
+
+# Gatekeeper backs the synthetic-password (FBE2 credential) path.
+service vendor.gatekeeper_default /vendor/bin/hw/android.hardware.gatekeeper-rust-service-qti
+    class early_hal
+    user system
+    group system
+    seclabel u:r:recovery:s0
+
+# The OPlus/TMS weaver and StrongBox instances live on the ODM partition in
+# stock; the ramdisk carries copies under /vendor/bin/hw (see
+# blobs/proprietary-files.txt) so they can start before /odm is mounted.
+service vendor.weaver_tms /vendor/bin/hw/android.hardware.weaver-service-tms
+    class hal
+    user root
+    group system drmrpc
+    # Same capabilities as the stock odm rc (android.hardware.weaver-service-tms.rc).
+    capabilities SYS_ADMIN SYS_NICE WAKE_ALARM
+    seclabel u:r:recovery:s0
+
+service vendor.strongbox /vendor/bin/hw/android.hardware.security.keymint-service-strongbox-tms
+    class early_hal
+    user root
+    group system drmrpc
+    seclabel u:r:recovery:s0
+
+# ---- Secure element / OMAPI -------------------------------------------------
+# The TMS StrongBox HAL talks to the eSE through OMAPI, so the eSE HAL has to be
+# up before it starts. It is optional for the TEE keymint path: a failure here
+# only shows up as an extra Keystore2 security level, it does not block the
+# /data key unwrap.
+service vendor.secure_element /vendor/bin/hw/android.hardware.secure_element-service-tms
+    class hal
+    user system
+    # stock secure_element-service-tms.rc: user system, group secure_element
+    # readproc. QTEE checks the client's uid/gid when a GP session is opened,
+    # so running with "system drmrpc" instead makes TEEC_OpenSession fail.
+    # 1068=secure_element, 3009=readproc.
+    group 1068 3009
+    # se_omapi asks init to start the eSE1 instance on demand; without the
+    # interface line init answers PROP_ERROR_HANDLE_CONTROL_MESSAGE.
+    interface aidl android.hardware.secure_element.ISecureElement/eSE1
+    seclabel u:r:recovery:s0
+
+# The OMAPI service itself is se_omapi from TWRP (external/se_omapi, pulled in by
+# TW_INCLUDE_OMAPI). Its own se_omapi.rc starts it on late-init, and its
+# se_omapi.xml is the only declaration of android.se.omapi in the ramdisk.
+
+# ---- NFC (THN31, carries the eSE) -------------------------------------------
+# The eSE is part of the NFC chip. The NCI stack of this HAL powers the chip and
+# downloads the COS; until it ran, the TMS SE TA refuses every session
+# (TEEC_OpenSession ret=11) and the eSE HAL above stays at "SE initialization
+# failed". Stock runs it as user/group nfc (1027).
+service vendor.nfc /vendor/bin/hw/android.hardware.nfc-service-tms
+    class hal
+    user 1027
+    group 1027
+    seclabel u:r:recovery:s0
+
+# ---- OPlus NFC AIDL service / eID (eSE power) ------------------------------
+# Stock runs both of these next to the TMS NFC HAL. The NFC AIDL service drives
+# /dev/tms_nfc directly; the eID service owns the eSE power state through the
+# QTI eSE power manager before it opens its own GP TEE session. The binaries
+# live under /vendor/bin/hw in the ramdisk so they do not need /odm mounted.
+# Same user/group as the stock odm init files (user nfc / user system).
+service oplusnfc_aidl_hal_service /vendor/bin/hw/vendor.oplus.hardware.nfc_aidl-service
+    class hal
+    user 1027
+    group 1027
+    seclabel u:r:recovery:s0
+
+service eid-1-0 /vendor/bin/hw/vendor.oplus.hardware.eid@1.0-service
+    class hal
+    user system
+    group system
+    interface aidl vendor.oplus.hardware.eid.IEidDevice/default
+    disabled
+    oneshot
     seclabel u:r:recovery:s0
 
 # ---- OPlus touch -----------------------------------------------------------
@@ -128,3 +263,31 @@ service wpa_supplicant /vendor/bin/hw/wpa_supplicant -O/tmp/recovery/sockets -i 
     disabled
     oneshot
     seclabel u:r:recovery:s0
+
+# wlan0 only exists after the WPSS remote processor is booted, the vendor_dlkm
+# modules are loaded and cnss-daemon has handed the driver its BDF and regulatory
+# database. wifi-load-modules.sh does all of that in the stock order, and needs
+# the modem partition persist-mount.sh mounts. It waits for the decryption chain
+# so the key unwrap is not slowed down by the module loading. The wifi HAL is
+# started after it: its STA trigger is what actually registers wlan0.
+service wifi-loader /system/bin/sh /system/bin/wifi-load-modules.sh
+    class core
+    user root
+    group root system
+    oneshot
+    disabled
+    seclabel u:r:recovery:s0
+
+# Stock android.hardware.wifi-service.rc: user wifi, group wifi gps, with
+# NET_ADMIN/NET_RAW/SYS_MODULE. Numeric ids because recovery has no passwd
+# database (wifi=1010, gps=3005).
+service wifi-hal /vendor/bin/hw/android.hardware.wifi-service
+    class hal
+    user 1010
+    group 1010 3005
+    capabilities NET_ADMIN NET_RAW SYS_MODULE
+    interface aidl android.hardware.wifi.IWifi/default
+    seclabel u:r:recovery:s0
+
+on property:crypto.ready=1
+    start wifi-loader
