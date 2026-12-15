@@ -196,8 +196,8 @@ df /sdcard: /dev/block/dm-33 216G 4.8G 211G 3%
 
 ### recovery 内 WiFi（冷启动，2026-12-16）
 
-- 镜像：`out/recovery-20261216-014824.img`（sha256
-  `8775d091fc17e235d8d50ab61b8166e4009b266820b6a3ea06558c1572eb927b`），
+- 镜像：`out/recovery-20261216-023912.img`（sha256
+  `085ad8ed8966df36f97ffa3f7362cb2e39736426069d46144a93f43af80ada2d`），
   只刷 `recovery_a` 后冷启动验证。
 - 模块与固件：`qca_cld3_wcn7750`、`icnss2`、`ipam`、`gsim`、`cfg80211`、`rfkill`、
   `rmnet_mem` 等由 `wifi-loader` 从 `vendor_dlkm`/`system_dlkm` 挂载并自动加载；

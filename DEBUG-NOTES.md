@@ -260,8 +260,8 @@ ro.crypto.fs_crypto_blkdev=/dev/block/mapper/userdata
 
 ### 5.4 冷启动验证结果（2026-12-16，`recovery_a`）
 
-- 镜像：`out/recovery-20261216-014824.img`，sha256
-  `8775d091fc17e235d8d50ab61b8166e4009b266820b6a3ea06558c1572eb927b`；
+- 镜像：`out/recovery-20261216-023912.img`，sha256
+  `085ad8ed8966df36f97ffa3f7362cb2e39736426069d46144a93f43af80ada2d`；
   fastboot 只刷 `recovery_a` 后冷启动。
 - 中间踩坑：前一版 `013733` 把 `/tmp/recovery` 父目录设成 `0770 root:root`，
   `wpa_supplicant` 降权到 uid 1010 后无法穿越父目录，日志报
