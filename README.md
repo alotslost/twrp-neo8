@@ -118,6 +118,7 @@ sudo ./scripts/extract-blobs.sh /path/to/firmware-partitions
 
 ```
 # firmware: RMX8899_11.C.15_1150_202611051832
+# 版本号: rmx8899_17.0.1.200(CN01)
 ```
 
 换固件时用 `FIRMWARE_ID=<新版本> sudo ./scripts/extract-blobs.sh <目录> --manifest` 重新生成清单。
