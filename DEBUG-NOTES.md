@@ -188,6 +188,27 @@ ro.crypto.fs_crypto_blkdev=/dev/block/mapper/userdata
 - 安全提示：写 `misc` 后必须立即恢复原内容（bootloader 可能读 misc 里的 slot/
   bootloader message 字段）；不要写 `boot`/`system`/`userdata`。
 
+### 4.3 boot-chain 分区补全与 fastbootd（2026-12-16）
+
+- 原 fstab 只有 `boot`/`init_boot`/`recovery`，TWRP 的 Install Image/Backup 看不到
+  `vendor_boot`、`dtbo` 和三个 `vbmeta` 分区。已在 `recovery.fstab` 增加
+  `vendor_boot`、`dtbo`、`vbmeta`、`vbmeta_system`、`vbmeta_vendor`，
+  均使用 `slotselect,backup`；没有把 18 GiB 的 `super` 作为普通 emmc 备份项加入。
+- 构建产物 `recovery-20261216-030213.img`，sha256
+  `99231f83a9a78fae1f83c037cb37c98f36d8984f1d0be6385cafbbe9ab16a657`。
+  只刷 `recovery_a` 后，recovery.log 显示五个分区均解析到当前槽位，例如
+  `/vbmeta_system -> /dev/block/bootdevice/by-name/vbmeta_system_a`，大小 64 KB。
+- 对五个分区的 `_a` 块设备各读取 4 KiB，全部成功（只读验证，没有写入）。
+- 同一镜像冷启动后 `wpa_supplicant=running`、`/sys/class/net/wlan0` 与控制 socket
+  均出现，`wpa_cli scan` 返回 `OK`，`scan_results` 有 16 行（含表头），
+  说明 fstab 改动没有影响 WiFi 初始化。
+- 在 TWRP 的 fastbootd 入口（`adb reboot fastboot`）实测
+  `is-userspace: yes`、`super-partition-name: super`；fastbootd 的 getvar all
+  能列出物理分区及大小，但查询逻辑分区 `system` 时会阻塞/失败，因此**不要把
+  fastbootd 的逻辑分区查询当作 super 刷写验证**。完整逻辑分区写入、super
+  重建和 A/B payload OTA 仍未验证；刷 LineageOS 优先用 fastbootd/Lineage recovery，
+  不要依赖 TWRP 直接安装 payload 型 OTA。
+
 ## 5. recovery 内 WiFi（冷启动已打通，2026-12-16）
 
 ### 5.1 用户反馈的"上一个版本能扫、新版不能扫"回归核查

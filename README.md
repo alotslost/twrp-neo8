@@ -4,7 +4,7 @@ realme Neo8（型号 RMX8899，设备代号 RE6402L1，SoC SM8845 / platform `ca
 Android 17 / vendor Android 16，A/B + 动态分区）的 TWRP recovery 设备树与构建仓库。
 
 - 仓库地址：<https://github.com/alotslost/twrp-neo8>
-- 当前版本：`v1.0.0`（tag `v1.0.0`）
+- 当前版本：`v1.0.1`（tag `v1.0.1`）
 - 上游 TWRP：<https://github.com/TWRP-Test/platform_manifest_twrp_aosp.git>，分支 `twrp-16.0`（TWRP 3.7.1_16）
 - 固件基线：`RMX8899_11.C.15_1150_202611051832`
 - 测试机：RMX8899 零售机
@@ -38,6 +38,7 @@ TWRP 源码本身不在这里。调试过程、排查步骤和踩坑记录见 [D
 | 内置存储备份 | TWRP 备份 boot / recovery 到 `/data/media/0/TWRP/BACKUPS/...` 成功，`.win` 与 `.sha2` 校验通过 |
 | 分区写入 / 擦除 | 对 `misc` 做写入图样、清零擦除、恢复原内容并读回校验，sha256 全部一致；TWRP `install` zip 刷写管线写入同样通过校验 |
 | 逻辑分区映射 | `system`/`vendor`/`vendor_dlkm`/`system_dlkm` 等 super 内逻辑分区可映射、挂载 |
+| boot-chain 分区识别 | `vendor_boot`/`dtbo`/`vbmeta`/`vbmeta_system`/`vbmeta_vendor` 已加入 fstab，可在 TWRP 中备份/刷写；五个分区只读块设备读取校验通过，fastbootd 用户空间模式可进入 |
 | modem 分区 | 挂载到 `/vendor/firmware_mnt`，wlan 驱动固件可访问 |
 | recovery 内 WiFi | 冷启动自动加载 wlan 模块、启动 cnss-daemon/wifi HAL/`wpa_supplicant`，`wlan0` UP，`wpa_cli scan` 可扫到真实 SSID |
 | KeyMint / keystore2 | `vendor.qseecomd`、`vendor.keymint`（onekeymint）、`keystore2`、`servicemanager` 自动拉起，HAL 环境与系统一致 |
@@ -197,8 +198,8 @@ df /sdcard: /dev/block/dm-33 216G 4.8G 211G 3%
 
 ### recovery 内 WiFi（冷启动，2026-12-16）
 
-- 镜像：`out/recovery-20261216-023912.img`（sha256
-  `085ad8ed8966df36f97ffa3f7362cb2e39736426069d46144a93f43af80ada2d`），
+- 镜像：`out/recovery-20261216-030213.img`（sha256
+  `99231f83a9a78fae1f83c037cb37c98f36d8984f1d0be6385cafbbe9ab16a657`），
   只刷 `recovery_a` 后冷启动验证。
 - 模块与固件：`qca_cld3_wcn7750`、`icnss2`、`ipam`、`gsim`、`cfg80211`、`rfkill`、
   `rmnet_mem` 等由 `wifi-loader` 从 `vendor_dlkm`/`system_dlkm` 挂载并自动加载；
