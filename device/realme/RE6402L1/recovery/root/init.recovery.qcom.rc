@@ -50,6 +50,12 @@ on init
     chmod 0666 /dev/dma_heap/qcom,system
 
     mkdir /vendor/firmware_mnt 0771 system system
+    # TWRP's WiFi page uses /tmp/recovery/sockets as the wpa_supplicant control
+    # socket directory. Its parent does not exist in recovery's tmpfs, so the
+    # old single mkdir failed and wpa_supplicant had nowhere to create wlan0.
+    # wifi-load-modules.sh also chowns the sockets directory to wifi (1010),
+    # because wpa_supplicant drops privileges before binding the socket.
+    mkdir /tmp/recovery 0755 root root
     mkdir /tmp/recovery/sockets 0770 root root
     mkdir /mnt/vendor/persist 0771 root system
 

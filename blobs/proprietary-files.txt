@@ -90,6 +90,17 @@ vendor:lib64/libcrypto.so                            recovery/root/vendor/lib64/
 vendor:lib64/libkeystore-engine-wifi-hidl.so         recovery/root/vendor/lib64/libkeystore-engine-wifi-hidl.so
 vendor:lib64/android.system.keystore2-V1-ndk.so      recovery/root/vendor/lib64/android.system.keystore2-V1-ndk.so
 vendor:lib64/android.hardware.security.keymint-V1-ndk.so  recovery/root/vendor/lib64/android.hardware.security.keymint-V1-ndk.so
+# wpa_supplicant is itself an AIDL HAL. It links the wifi.supplicant NDK
+# interfaces and the WPA certificate parser, and registers its ISupplicant
+# instance through VINTF. Without these it exits at startup with
+# "library ... not found" or "Could not find ... in the VINTF manifest", which
+# is why TWRP's WiFi page could not start it after a cold boot.
+vendor:lib64/vendor.qti.hardware.wifi.supplicant-V1-ndk.so   recovery/root/vendor/lib64/vendor.qti.hardware.wifi.supplicant-V1-ndk.so
+vendor:lib64/vendor.oplus.hardware.wifi.supplicant-V5-ndk.so recovery/root/vendor/lib64/vendor.oplus.hardware.wifi.supplicant-V5-ndk.so
+vendor:lib64/android.hardware.wifi.supplicant-V4-ndk.so      recovery/root/vendor/lib64/android.hardware.wifi.supplicant-V4-ndk.so
+vendor:lib64/libcert_parse.wpa_s.so                          recovery/root/vendor/lib64/libcert_parse.wpa_s.so
+vendor:etc/vintf/manifest/android.hardware.wifi.supplicant.xml      recovery/root/system/etc/vintf/manifest/android.hardware.wifi.supplicant.xml
+vendor:etc/vintf/manifest/vendor.oplus.hardware.wifi.supplicant.xml recovery/root/system/etc/vintf/manifest/vendor.oplus.hardware.wifi.supplicant.xml
 
 # ---- TEE file service, Weaver, StrongBox, Gatekeeper ----------------------
 # onekeymint and the TMS HALs reach the TEE's file service through the Mink

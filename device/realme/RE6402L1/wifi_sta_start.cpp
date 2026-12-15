@@ -54,39 +54,51 @@ bool readException(Parcel& reply) {
 }
 
 // Reads IWifiChip.ChipMode[] and collects the ids of modes that can host at
-// least one STA interface. The AIDL NDK backend writes every structured
-// parcelable preceded by an int32 byte-size header (verified in the generated
-// IWifiChip.cpp), so every element below starts with that size field:
+// least one STA interface. The AIDL NDK backend writes each structured
+// parcelable in a vector with a non-null marker (1) followed by its byte-size
+// header (both verified in the generated IWifiChip.cpp and binder_parcel_utils.h):
 //   ChipMode { int id; ChipConcurrencyCombination[] availableCombinations; }
 //   ChipConcurrencyCombination { ChipConcurrencyCombinationLimit[] limits; }
 //   ChipConcurrencyCombinationLimit { IfaceConcurrencyType[] types; int maxIfaces; }
+// Every parcelable size counts itself, so the end of a value is
+// start + size; jumping there skips fields this client does not know.
 bool readStaModeIds(Parcel& reply, std::vector<int32_t>* staModes) {
     int32_t modeCount = 0;
     if (reply.readInt32(&modeCount) != OK || modeCount < 0) return false;
     for (int32_t m = 0; m < modeCount; m++) {
+        int32_t modeMarker = 0;
+        size_t modeStart = 0;
         int32_t modeSize = 0;
+        if (reply.readInt32(&modeMarker) != OK || modeMarker == 0) return false;
+        modeStart = reply.dataPosition();
+        if (reply.readInt32(&modeSize) != OK || modeSize < 4) return false;
+        const size_t modeEnd = modeStart + static_cast<size_t>(modeSize);
+
         int32_t modeId = 0;
         int32_t comboCount = 0;
-        if (reply.readInt32(&modeSize) != OK ||
-            reply.readInt32(&modeId) != OK ||
+        if (reply.readInt32(&modeId) != OK ||
             reply.readInt32(&comboCount) != OK || comboCount < 0) {
             return false;
         }
         bool hasSta = false;
         for (int32_t c = 0; c < comboCount; c++) {
+            int32_t comboMarker = 0;
             int32_t comboSize = 0;
             int32_t limitCount = 0;
-            if (reply.readInt32(&comboSize) != OK ||
-                reply.readInt32(&limitCount) != OK || limitCount < 0) {
-                return false;
-            }
+            if (reply.readInt32(&comboMarker) != OK || comboMarker == 0) return false;
+            const size_t comboStart = reply.dataPosition();
+            if (reply.readInt32(&comboSize) != OK || comboSize < 4) return false;
+            const size_t comboEnd = comboStart + static_cast<size_t>(comboSize);
+            if (reply.readInt32(&limitCount) != OK || limitCount < 0) return false;
             for (int32_t l = 0; l < limitCount; l++) {
+                int32_t limitMarker = 0;
                 int32_t limitSize = 0;
                 int32_t typeCount = 0;
-                if (reply.readInt32(&limitSize) != OK ||
-                    reply.readInt32(&typeCount) != OK || typeCount < 0) {
-                    return false;
-                }
+                if (reply.readInt32(&limitMarker) != OK || limitMarker == 0) return false;
+                const size_t limitStart = reply.dataPosition();
+                if (reply.readInt32(&limitSize) != OK || limitSize < 4) return false;
+                const size_t limitEnd = limitStart + static_cast<size_t>(limitSize);
+                if (reply.readInt32(&typeCount) != OK || typeCount < 0) return false;
                 bool limitHasSta = false;
                 for (int32_t t = 0; t < typeCount; t++) {
                     int32_t type = 0;
@@ -96,11 +108,14 @@ bool readStaModeIds(Parcel& reply, std::vector<int32_t>* staModes) {
                 int32_t maxIfaces = 0;
                 if (reply.readInt32(&maxIfaces) != OK) return false;
                 if (limitHasSta && maxIfaces >= 1) hasSta = true;
+                reply.setDataPosition(limitEnd);
             }
+            reply.setDataPosition(comboEnd);
         }
         LOG(INFO) << "wifi_sta_start: mode " << modeId
                   << " combinations=" << comboCount << " sta=" << hasSta;
         if (hasSta) staModes->push_back(modeId);
+        reply.setDataPosition(modeEnd);
     }
     return true;
 }

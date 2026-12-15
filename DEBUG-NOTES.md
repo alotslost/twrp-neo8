@@ -188,54 +188,96 @@ ro.crypto.fs_crypto_blkdev=/dev/block/mapper/userdata
 - 安全提示：写 `misc` 后必须立即恢复原内容（bootloader 可能读 misc 里的 slot/
   bootloader message 字段）；不要写 `boot`/`system`/`userdata`。
 
-## 5. WiFi 调试进展（WIP，下一阶段继续）
+## 5. recovery 内 WiFi（冷启动已打通，2026-12-16）
 
-目标链路（参考同平台 TWRP 路线：wifi HAL + STA 触发客户端）：
+### 5.1 用户反馈的"上一个版本能扫、新版不能扫"回归核查
 
-1. 挂 `/vendor_dlkm`、`/system_dlkm`，加载 wlan 驱动模块；
-2. 准备 WPSS 固件和 BDF/regdb（`bdwlan.elf`、`regdb.bin`、`WCNSS_qcom_cfg.ini`）；
-3. `cnss-daemon`、`/dev/wlan`、wifi HAL 启动，触发 STA 接口创建，等待 `wlan0`；
-4. wpa_supplicant（AIDL）扫描/连接。
+- 当前设备刷入镜像用设备侧 `/system/bin/wifi-load-modules.sh`、
+  `/system/bin/wifi_sta_start`、`/etc/recovery.fstab` 的 sha256 与本地
+  `out/recovery-20261215-234625.img` 对比，确认当前刷的是 `234625`。
+- 与上一版 `232647` 逐项比对 ramdisk：只有 4 项差异（`234625` 增加了把
+  `WCNSS_qcom_cfg.ini` 复制到 `/etc/firmware/wlan/` 的段落、`wifi_sta_start` 重编、
+  `recovery.fstab`、`ramdisk-files.sha256sum`），**没有删除任何 WiFi 依赖**。
+- 扫描本地全部 41 张历史镜像：没有任何镜像包含 supplicant 运行所需的 4 个库和
+  2 个 VINTF manifest；早期镜像也缺少。上次能扫是因为运行时手工 `adb push` 到
+  可写 ramfs（`/vendor/lib64`、`/system/etc/vintf/manifest`）并手工建 socket/拉起
+  supplicant，重启后这些临时改动全部丢失。
+- 结论：**不是镜像代码回归**；真正原因是 supplicant 运行依赖、socket 目录权限、
+  `wlan0 up`、`wpa_supplicant` 自动启动没有固化进 ramdisk。
 
-已经验证/踩过的点：
+### 5.2 已固化到镜像的修复
 
-- **模块加载**：`qca_cld3_wcn7750` 依赖 7 个模块（`icnss2`、`qca_cld3_wcn7750`、
-  `ipam`、`gsim`、`cfg80211`、`rfkill`、`rmnet_mem`）；TWRP 的 `libmodprobe` 会被
-  `modules.dep` 里的绝对路径（`/vendor/lib/modules/x.ko`）卡住（processed 0 modules），
-  补丁已把路径改写成纯文件名；另外 `modprobe -d` 需要
-  `/vendor/lib/modules -> /vendor_dlkm/lib/modules`、`/system/lib/modules -> /system_dlkm/lib/modules`
-  符号链接；注意 `ln -sfn` 遇到已存在目录会把链接塞进目录里，必须先 `rm -rf`。
-  下一阶段按计划把 7 个 `.ko` + 手写 `modules.dep` 直接放进 ramdisk。
-- **固件搜索路径**：recovery 的 ueventd 只搜 AOSP 4 个目录
-  （`/etc/firmware`、`/odm/firmware`、`/vendor/firmware`、`/firmware/image`）；
-  modem 分区没有 `bdwlan.elf`（它在 `/odm/etc/wifi/wcn7750/` 和
-  `/mnt/vendor/persist/copy/wcn7750/`），需要复制到 `/etc/firmware/wcn7750/`；
-  wlan 驱动还会请求 `wlan/WCNSS_qcom_cfg.ini`，从 `/vendor/etc/wifi/wcn7750/`
-  复制到 `/etc/firmware/wlan/`（stock 通过 odm 的 firmware_directories 找到）。
-  宿主机上曾通过 `file_wait` 看到 `BDF load success` / WPSS ready。
-- **`/dev/wlan`**：`qca_cld3_wcn7750` 装载后出现 misc 设备 454:0，权限应为
-  `0660 wifi:wifi`（uid/gid 1010）；HAL rc 用 `user wifi`、`group wifi gps`、
-  `capabilities NET_ADMIN NET_RAW SYS_MODULE`。
-- **HAL 启动**：android.hardware.wifi-service 是 lazy AIDL 服务，manifest 放在
-  `system/etc/vintf/manifest/android.hardware.wifi-service.xml`；
-  注册 `interface aidl android.hardware.wifi.IWifi/default`；
-  `IWifi.start()` 第一步会写 OPlus 定制的 `/dev/wlan` 状态控制（接受字符串
-  `ON`/`OFF`/`DISABLE`，写 `1` 报 EINVAL）。
-- **手写 AIDL transact 客户端**：TWRP 树里 `android.hardware.wifi` 的 `IWifi.h` 头没有生成，
-  所以设备树用 `wifi_sta_start.cpp` 直接走 libbinder `Parcel` + `transact`：
-  - IWifi: `getChip=1, getChipIds=2, isStarted=3, start=5, stop=6`
-  - IWifiChip: `configureChip=1, createApIface=2, createBridgedApIface=3,
-    createNanIface=4, createP2pIface=5, createRttController=6, createStaIface=7,
-    getAvailableModes=13`
-  - NDK 后端 reply 第一个 int32 是异常码（OK 为 0）；结构化 parcelable 每个元素前有
-    一个 int32 size 前缀（已从生成的 `IWifiChip.cpp` 确认），解析 `getAvailableModes`
-    时要一起读掉；当前 WIP 就卡在这里（`Chip not configured in a mode yet` 说明还需要
-    `configureChip`；`getAvailableModes` 回复解析仍在调试）。
-- **wpa_supplicant 缺库**：需要从固件补
-  `vendor.qti.hardware.wifi.supplicant-V1-ndk.so`、
-  `vendor.oplus.hardware.wifi.supplicant-V5-ndk.so`、
-  `android.hardware.wifi.supplicant-V4-ndk.so`、`libcert_parse.wpa_s.so` 等，
-  再验证 `wlan0` 与 `wpa_cli -i wlan0 -p /tmp/recovery/sockets scan`。
+- `blobs/proprietary-files.txt` 增加 supplicant 的 4 个库与 2 个 manifest（并用
+  `extract-blobs.sh --manifest` 更新 `blobs/blobs.manifest`）：
+  `vendor:lib64/vendor.qti.hardware.wifi.supplicant-V1-ndk.so`、
+  `vendor:lib64/vendor.oplus.hardware.wifi.supplicant-V5-ndk.so`、
+  `vendor:lib64/android.hardware.wifi.supplicant-V4-ndk.so`、
+  `vendor:lib64/libcert_parse.wpa_s.so`；
+  `vendor:etc/vintf/manifest/android.hardware.wifi.supplicant.xml`、
+  `vendor:etc/vintf/manifest/vendor.oplus.hardware.wifi.supplicant.xml`。
+- `init.recovery.qcom.rc`：补建 `/tmp/recovery` 父目录（0755，必须允许 uid 1010
+  穿越）和 `/tmp/recovery/sockets`。
+- `system/bin/wifi-load-modules.sh`：
+  - 创建 `/tmp/recovery/sockets`，父目录 0755，sockets 目录 `chown 1010:1010`、
+    `chmod 0770`；
+  - 用 `/system/bin/ifconfig wlan0 up` 替换不存在的 `ip link`（recovery 无 `ip`）；
+  - `wlan0` 出现后自动 `setprop ctl.start wpa_supplicant`，等待
+    `init.svc.wpa_supplicant=running` 和 `/tmp/recovery/sockets/wlan0` 出现。
+- `wifi_sta_start.cpp`：修正 `IWifiChip.getAvailableModes` 的 NDK parcel 解析。
+  NDK 对 vector 中每个 structured parcelable 先写 non-null marker（int32 `1`），
+  再写包含自身的 int32 size；组合/limit 同样如此。修正后解析出 mode 3 并成功
+  `configureChip`、`createStaIface`。
+
+### 5.3 模块加载方案说明（未采用"7 个 .ko + 手写 modules.dep 进 ramdisk"）
+
+- 实测表明当前 `wifi-loader` 方案在冷启动已能完整加载闭包：先挂载真实
+  `/vendor_dlkm`、`/system_dlkm` EROFS，把 `/vendor/lib/modules` 与
+  `/system/lib/modules` 指向它们，再 `modprobe -d /vendor_dlkm/lib/modules
+  qca_cld3_wcn7750`；`vendor_boot` ramdisk 已带 `qmi_helpers`、`rproc_qcom_common`、
+  `qcom_iommu_util` 等大部分依赖，`/proc/modules` 确认
+  `qca_cld3_wcn7750/ipam/gsim/cfg80211/rfkill/rmnet_mem/icnss2/cnss_*` 全部 Live。
+- 早期计划把"7 个 .ko + 手写 modules.dep"放进 ramdisk 是基于当时模块未加载的假设；
+  实际依赖闭包不止 7 个（还缺 `cnss_utils/cnss_prealloc/cnss_nl/wlan_firmware_service/
+  smem-mailbox` 等），且 `qca_cld3_wcn7750.ko` 单文件约 13MB，直接塞 ramdisk 会
+  显著增大镜像、逼近 100MB recovery 分区上限。因此保留"挂 dlkm + modprobe"方案，
+  不把 `.ko` 复制进 ramdisk。
+- 其它已验证细节：
+  - **固件搜索路径**：recovery ueventd 只搜 `/etc/firmware` 等 AOSP 目录；从
+    `/odm/etc/wifi/wcn7750/` 复制 `bdwlan.elf`/`regdb.bin` 到
+    `/etc/firmware/wcn7750/`，从 `/vendor/etc/wifi/wcn7750/` 复制
+    `WCNSS_qcom_cfg.ini` 到 `/etc/firmware/wlan/`。
+  - **WPSS 启动**：写 `/sys/kernel/icnss/wlan_en_delay=1000`、
+    `/sys/kernel/icnss/wpss_boot=1`；冷启动约 10s 后 firmware_ready 变为
+    `fwstatus_ready:regdb_loadsuccess:bdf_loadsuccess:...:region_name_CN:driver_good`。
+  - **`/dev/wlan`**：`qca_cld3_wcn7750` 装载后 chown `1010:1010`、chmod `0660`；
+    HAL rc 使用 `user 1010`、`group 1010 3005`、`NET_ADMIN NET_RAW SYS_MODULE`。
+  - **regulatory**：`/sys/module/cfg80211/parameters/ieee80211_regdom=00`，驱动/BDF
+    自带 `region_name_CN`，扫描正常，无需额外写 regdomain。
+  - **wpa_supplicant 服务**：`/vendor/bin/hw/wpa_supplicant -O/tmp/recovery/sockets
+    -i wlan0 -Dnl80211 -c/vendor/etc/wifi/wpa_supplicant.conf`，init 服务为
+    `oneshot disabled`，由 `wifi-loader` 通过 `ctl.start` 拉起；它启动后会降权到
+    uid 1010（wifi），因此 sockets 目录必须归 wifi 所有。
+
+### 5.4 冷启动验证结果（2026-12-16，`recovery_a`）
+
+- 镜像：`out/recovery-20261216-014824.img`，sha256
+  `8775d091fc17e235d8d50ab61b8166e4009b266820b6a3ea06558c1572eb927b`；
+  fastboot 只刷 `recovery_a` 后冷启动。
+- 中间踩坑：前一版 `013733` 把 `/tmp/recovery` 父目录设成 `0770 root:root`，
+  `wpa_supplicant` 降权到 uid 1010 后无法穿越父目录，日志报
+  `mkdir[ctrl_interface=/tmp/recovery/sockets]: Permission denied`；改成 0755 后解决。
+- 冷启动后设备状态：
+  - `init.svc.wifi-hal=running`、`init.svc.wpa_supplicant=running`；
+  - `/tmp/recovery/sockets/wlan0` 存在（`srwxrwx--- wifi:wifi`）；
+  - `/sys/class/net/wlan0` 存在，flags `0x1003`（UP）；
+  - `wifi-loader` 日志末尾：`wlan0 is up` / `wlan0 ready after 0s` /
+    `wpa_supplicant running; control socket after 100ms`；
+  - `wpa_cli -i wlan0 -p /tmp/recovery/sockets scan` 返回 `OK`，
+    `scan_results` 扫到 14 个真实 SSID（`示例 SSID`、`示例 SSID` 等）；
+  - `wifi_sta_start` 日志：`mode 3 combinations=3 sta=1` /
+    `configured chip mode 3` / `sta iface created` / `wlan0 registered`。
+- 验证后重启回系统：`sys.boot_completed=1`，双 SIM `LOADED,LOADED`，
+  WiFi 自动连接 `示例 SSID`（`<设备 IP>`），开机/网络正常。
 
 ## 6. 构建系统与脚本坑
 
@@ -264,8 +306,6 @@ ro.crypto.fs_crypto_blkdev=/dev/block/mapper/userdata
 
 ## 7. 后续待办
 
-- WiFi：7 个 `.ko` + 手写 `modules.dep` 进 ramdisk，补 wlan 固件（含
-  `WCNSS_qcom_cfg.ini`）与 supplicant 库，验证 `wlan0` 与 `wpa_cli scan`；
 - eSE/OMAPI：定位 `IGPAppClient_openSession ret=11` 的根因（Secure Island/SPU）；
 - 可选：使用 USB OTG / SD 卡验证外置存储备份；
 - 如需支持逻辑分区备份/还原，再评估 TWRP 的 super 备份方案（未实现）。

@@ -4,7 +4,7 @@ realme Neo8（型号 RMX8899，设备代号 RE6402L1，SoC SM8845 / platform `ca
 Android 17 / vendor Android 16，A/B + 动态分区）的 TWRP recovery 设备树与构建仓库。
 
 - 仓库地址：<https://github.com/alotslost/twrp-neo8>
-- 当前版本：`0.9`（tag `0.9`）
+- 当前版本：`v1.0.0`（tag `v1.0.0`）
 - 上游 TWRP：<https://github.com/TWRP-Test/platform_manifest_twrp_aosp.git>，分支 `twrp-16.0`（TWRP 3.7.1_16）
 - 固件基线：`RMX8899_11.C.15_1150_202611051832`
 - 测试机：RMX8899 零售机，序列号 `<redacted>`
@@ -14,15 +14,16 @@ TWRP 源码本身不在这里。调试过程、排查步骤和踩坑记录见 [D
 设备树各数值（分区表、内核、dtbo、ABI 等）的来源见
 [device/realme/RE6402L1/README.md](device/realme/RE6402L1/README.md)。
 
-## 当前进度（2026-12-15）
+## 当前进度（2026-12-16）
 
 - TWRP 3.7.1_16 能在 `recovery_a` 正常启动，界面、触摸可用。
 - `/data`（FBE2 + metadata encryption）已在 recovery 内成功解密，内置存储可读写。
   取证见下方"已验证功能"。
 - 备份/刷写功能已实测：TWRP 内置备份（boot/recovery）、zip 刷写管线、块设备写入与
   读回校验均通过（详见下方）。
-- WiFi 在 recovery 内**尚未打通**：驱动模块、BDF/regdb、wifi HAL 能加载并启动，
-  但 `wlan0` 注册和上层扫描/连接还没有完成；属于下一阶段工作。
+- WiFi 已在 recovery 内**冷启动可用**：驱动模块、WPSS/BDF/regdb、cnss-daemon、
+  wifi HAL、`wlan0`（UP）自动拉起，`wpa_supplicant` 自动启动并可 `wpa_cli scan`
+  扫描到真实 SSID（取证见下方；不是依赖运行时手工 push 的库）。
 - eSE/OMAPI 等安全元件会话目前只做到芯片上电和会话探测，未完成（见"不支持/未完成"）。
 
 ## 支持与不支持
@@ -38,12 +39,13 @@ TWRP 源码本身不在这里。调试过程、排查步骤和踩坑记录见 [D
 | 分区写入 / 擦除 | 对 `misc` 做写入图样、清零擦除、恢复原内容并读回校验，sha256 全部一致；TWRP `install` zip 刷写管线写入同样通过校验 |
 | 逻辑分区映射 | `system`/`vendor`/`vendor_dlkm`/`system_dlkm` 等 super 内逻辑分区可映射、挂载 |
 | modem 分区 | 挂载到 `/vendor/firmware_mnt`，wlan 驱动固件可访问 |
+| recovery 内 WiFi | 冷启动自动加载 wlan 模块、启动 cnss-daemon/wifi HAL/`wpa_supplicant`，`wlan0` UP，`wpa_cli scan` 可扫到真实 SSID |
 | KeyMint / keystore2 | `vendor.qseecomd`、`vendor.keymint`（onekeymint）、`keystore2`、`servicemanager` 自动拉起，HAL 环境与系统一致 |
 
 ### 不支持 / 未完成
 
-- **recovery 内 WiFi**：驱动模块 (`qca_cld3_wcn7750` 等)、BDF/regdb、cnss-daemon 和
-  wifi HAL 能启动，但 `wlan0` 尚未注册，TWRP 的 WiFi 页面无法扫描/连接。
+- **recovery 内 WiFi 连接持久化**：扫描已验证；连接目标 AP 仍需在 TWRP 的 WLAN
+  页面手动选择并输入密码（recovery 内密码不保存）。
 - **外置存储备份**：测试机没有插 SD 卡，也没有 USB OTG 设备；TWRP 的 `/external_sd`
   为空，外置备份路径未验证（不是代码禁用，而是无介质）。
 - **逻辑分区（super 内）备份/刷写**：只验证了挂载，未验证完整备份/还原流程。
@@ -80,8 +82,9 @@ twrp-neo8/
 └── README.md / DEBUG-NOTES.md
 ```
 
-私有文件（qseecomd、onekeymint、触摸 HAL、wpa_supplicant、触摸固件、WiFi 配置等）
-**不入库**，clone 后用 `scripts/extract-blobs.sh` 从固件里提取，因此仓库本身不包含可刷镜像。
+私有文件（qseecomd、onekeymint、触摸 HAL、wpa_supplicant 及其 4 个 supplicant NDK/证书库、
+2 个 supplicant VINTF manifest、触摸固件、WiFi 配置等）**不入库**，clone 后用
+`scripts/extract-blobs.sh` 从固件里提取，因此仓库本身不包含可刷镜像。
 
 ## 构建
 
@@ -191,6 +194,29 @@ df /sdcard: /dev/block/dm-33 216G 4.8G 211G 3%
 - `twrp install <测试 zip>`：通过 TWRP 的 zip 刷写管线执行 `update-binary` 写入 `misc`
   测试图样，读回 sha256 一致；随后恢复 `misc` 原内容并校验。
 - 外置存储：测试机无 SD 卡 / OTG 介质，外置备份未测试。
+
+### recovery 内 WiFi（冷启动，2026-12-16）
+
+- 镜像：`out/recovery-20261216-014824.img`（sha256
+  `8775d091fc17e235d8d50ab61b8166e4009b266820b6a3ea06558c1572eb927b`），
+  只刷 `recovery_a` 后冷启动验证。
+- 模块与固件：`qca_cld3_wcn7750`、`icnss2`、`ipam`、`gsim`、`cfg80211`、`rfkill`、
+  `rmnet_mem` 等由 `wifi-loader` 从 `vendor_dlkm`/`system_dlkm` 挂载并自动加载；
+  WPSS 在 10 秒内 ready（`fwstatus_ready:regdb_loadsuccess:bdf_loadsuccess:...
+  region_name_CN:driver_good`）。
+- 网络接口：`/sys/class/net/wlan0` 存在，flags `0x1003`（UP），
+  `/tmp/recovery/sockets/wlan0` 控制 socket 存在（owner `wifi:wifi` 0770）。
+- 服务：`init.svc.wifi-hal=running`、`init.svc.wpa_supplicant=running`；
+  `wifi-loader` 日志末尾：
+  `wlan0 is up` / `wlan0 ready after 0s` /
+  `wpa_supplicant running; control socket after 100ms`。
+- 扫描：`wpa_cli -i wlan0 -p /tmp/recovery/sockets scan` 返回 `OK`，
+  `scan_results` 列出 14 个真实 SSID（含 `示例 SSID`、`示例 SSID`、
+  `示例 SSID` 等）。`wifi_sta_start` 日志：
+  `mode 3 combinations=3 sta=1` / `configured chip mode 3` / `sta iface created` /
+  `wlan0 registered`。
+- 重启回系统复验：`sys.boot_completed=1`，双 SIM `LOADED,LOADED`，
+  WiFi 连接 `示例 SSID`（`<设备 IP>`）正常。
 
 ## 上游补丁概览
 

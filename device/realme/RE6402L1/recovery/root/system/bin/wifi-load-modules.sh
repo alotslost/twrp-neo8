@@ -23,6 +23,15 @@ log() {
     echo "wifi-loader: $1" >> /tmp/recovery.log 2>/dev/null
 }
 
+# TWRP's WiFi page drives wpa_supplicant through wpa_cli -i wlan0
+# -p /tmp/recovery/sockets. wpa_supplicant drops to uid wifi (1010) before it
+# binds the control socket, so the directory has to exist and belong to wifi;
+# a root-owned directory fails with EACCES.
+mkdir -p /tmp/recovery/sockets
+chmod 0755 /tmp/recovery
+chown 1010:1010 /tmp/recovery/sockets 2>/dev/null
+chmod 0770 /tmp/recovery/sockets
+
 # ---- 1. modem partition -----------------------------------------------------
 i=0
 while [ $i -lt 120 ] && ! grep -q ' /vendor/firmware_mnt ' /proc/mounts; do
@@ -269,8 +278,35 @@ fi
 i=0
 while [ $i -lt 45 ]; do
     if [ -e /sys/class/net/wlan0 ]; then
-        ip link set wlan0 up 2>/dev/null
+        # Recovery has no `ip` applet; ifconfig is the toybox one. Bring the
+        # interface up before wpa_supplicant opens it (it stays DOWN otherwise).
+        if /system/bin/ifconfig wlan0 up 2>>"$LOG"; then
+            log "wlan0 is up"
+        else
+            log "ifconfig wlan0 up failed"
+        fi
         log "wlan0 ready after ${i}s"
+
+        # Start supplicant automatically so TWRP's WiFi page finds
+        # init.svc.wpa_supplicant=running and the control socket ready on a
+        # cold boot, without any manual ctl.start.
+        if [ "$(getprop init.svc.wpa_supplicant)" != "running" ]; then
+            setprop ctl.start wpa_supplicant
+        fi
+        j=0
+        while [ $j -lt 50 ]; do
+            if [ "$(getprop init.svc.wpa_supplicant)" = "running" ] &&
+               [ -S /tmp/recovery/sockets/wlan0 ]; then
+                break
+            fi
+            j=$((j + 1))
+            sleep 0.1
+        done
+        if [ "$(getprop init.svc.wpa_supplicant)" = "running" ]; then
+            log "wpa_supplicant running; control socket after $((j * 100))ms"
+        else
+            log "wpa_supplicant did not stay running (state=$(getprop init.svc.wpa_supplicant))"
+        fi
         exit 0
     fi
     i=$((i + 1))
